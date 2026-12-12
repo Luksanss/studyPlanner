@@ -9,7 +9,7 @@ service that day. Everything else is marked as inferred.
 | Source | What it has | Access | In the app |
 |---|---|---|---|
 | **Bílá kniha** XML | Study plans with groups, P/PV/V roles, credit limits and the recommended path; per course: code, cs/en name, credits, completion, extent, winter/summer, semesters offered, annotation, syllabus, enrolment conditions, website link | Public, no login. No CORS, so it is fetched server-side | **Yes**: `server/bilakniha.ts`, `/api/plan`, `/api/course` |
-| **KOSapi v3** | Course catalogue, study plans with group roles and limits, course instances (capacity, occupancy), parallels with timetable slots, exams, a student's enrolled courses | OAuth 2.0 with a registered app; Atom XML only; no CORS | Client and credentials check only (`server/kosapi.ts`, `/api/kos/status`); data endpoints wait for FEL access |
+| **KOSapi v3** | Course catalogue, study plans with group roles and limits, course instances (capacity, occupancy), parallels with timetable slots, exams, a student's enrolled courses | OAuth 2.0 with a registered app; Atom XML only; no CORS | Client and credentials check only (`server/kosapi.ts`, `/api/kos/status`); data endpoints wait for FEL access. The design's "vypsáno · 112/150 / zatím nevypsáno / plno" chips on plan cards need it |
 | FEL intranet study plans | The same plans as HTML, plus numeric group min/max credits, department codes, recommended semester per course | Public HTML, CORS allowed only for its own origin | No; Bílá kniha covers it |
 | FEL public timetable (`rozvrhy-ng`) | Parallels, rooms, odd/even weeks, capacity, exam dates for the current semester | Public HTML only; `robots.txt` disallows `*education/rozvrh*` | No |
 | HUB personal timetable | The student's own timetable as iCal (`hub.fel.cvut.cz/security-gateway/api/timetable/my?token=…`) | A personal token URL the student copies | **Yes**: `POST /api/feed`, the This week card |
@@ -102,6 +102,41 @@ semester-specific data and the student's own enrollments.
   `moodle.fel.cvut.cz/calendar/export_execute.php`, redirects included (`checkFeedUrl`).
 - **The links are stored under `semester-v2-feeds`**, outside `StudyState`, so they never reach
   a backup. A reset clears them.
+
+## Study regulations (used by the advisor and the rule checks)
+
+These are the texts in force as checked on 2026-12-12. The advisor's digest at
+`frontend/server/knowledge/rules.ts` is written from them in our own words, cites every rule
+by article, and links each document. The full texts are **not** in the repo.
+
+- **SZŘ ČVUT**, 13th consolidated version, in force since 14 Sep 2026:
+  <https://www.cvut.cz/vnitrni-predpisy>.
+- **FEL SD_2026_04**, supplementary rules for teaching and study, in force since 22 May 2026:
+  <https://intranet.fel.cvut.cz/cz/rozvoj/SD_2026_04.pdf>.
+- **FEL SD_2025_01_V03**, final theses and the state exam (SZZ):
+  <https://intranet.fel.cvut.cz/cz/rozvoj/smerniceSZZ.pdf>.
+- **FEL notices** under <https://intranet.fel.cvut.cz/cz/education/announce/>:
+  4/2016 (thesis and SZZ, the 2/3 rule), 5/2009 (individual study plans), 8/2026 (recognition),
+  2/2015 (electives outside FEL), 11/2026 and 13/2026 (enrolment), 14/2026 (SZZ registration).
+- **FEL schedule 2026/27** (`harmonogram2627.html`), the **ČVUT statute** (fees) and the
+  **fee notice 2026/27**.
+
+Rules the app itself enforces in `insights.ts`:
+- **40 credits every academic year** (SZŘ čl. 14 odst. 4). Falling short ends the study.
+- **The dean's exception.** When fewer than 40 credits are missing to 180, the dean *may* set
+  another number (odst. 5). It is not automatic. The user remembered it as "20 compulsory
+  credits", which is wrong.
+- **FEL's 2/3 rule.** When only the thesis plus at most 30 credits are left, it is enough to
+  earn two thirds of the credits enrolled that year (notice 4/2016 bod 2).
+- **20–40 enrolled credits a semester** (FEL SD_2026_04 čl. 2.1.2 and 2.1.4).
+
+"Poslední pokus" in the course panel follows SZŘ čl. 6 odst. 5: a course can be enrolled at
+most twice. Failing a compulsory or compulsory-elective course on the second enrolment ends the
+study (čl. 9 odst. 3, čl. 10 odst. 5).
+
+The texts do not cover the LEB accreditation file (SZZ admission conditions and topics),
+Law 111/1998, the 2027/28 schedule, or the fee coefficient. The advisor is told to say so rather
+than guess.
 
 ## Ideas not built yet
 

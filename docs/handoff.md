@@ -28,8 +28,12 @@ root `.vite/` are leftovers that hold only Vite cache metadata.
 
 ## Working copy state
 
-`main` carries the Bílá kniha catalogue, the Anketa links, the calendar feeds and the KOSapi
-client (all from 2026-12-12) and is pushed to `origin/main`. No other local branches.
+`main` is pushed to `origin/main`; there are no other local branches. As of 2026-12-12 it carries:
+- **the Claude Design redesign**: every screen rebuilt, see "Code map";
+- **the Poradce** study advisor on the Claude API;
+- **the Bílá kniha catalogue**, the Anketa links, the calendar feeds and the KOSapi client;
+- **the credit-rule checks** from the study regulations.
+
 Two remote branches matter: `origin/gh-pages` is the built V1 served at
 <https://luksanss.github.io/studyPlanner/>, and `origin/full-stack` is an abandoned April 2026
 V1 experiment with an Express `backend/server.js`. That branch was never merged and V2 does
@@ -37,53 +41,83 @@ not depend on it.
 
 The live V2 is still the ChatGPT **Sites** deployment from September 2026 (Sites version 6,
 app commit `0b6b089`, owner-only), configured by `frontend/.openai/hosting.json`. Only ChatGPT
-can deploy there, so it no longer tracks `main`.
+can deploy there, so it is far behind `main`.
 
-Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0.1:5173/>,
-and the same Vite dev server also answers `/api/*` (a middleware in `vite.config.js` loads
-`server/handlers.ts`). That needs internet access to bilakniha.cvut.cz. `npm run preview` does
-**not** serve `/api`. In this app, `.claude/launch.json` starts the dev server for the browser
-preview. There is no database and no Docker.
+Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0.1:5173/>.
+- The same Vite dev server answers `/api/*` through a middleware in `vite.config.js` that loads
+  `server/handlers.ts`. The middleware streams response bodies, which the advisor needs.
+- `/api/*` needs internet access to bilakniha.cvut.cz.
+- `npm run preview` does **not** serve `/api`.
+- Secrets go in `frontend/.env.local` (git-ignored). Only the `KOSAPI_`, `ANTHROPIC_` and
+  `ADVISOR_` variables are loaded, into the server process only. `frontend/.env.example`
+  documents them.
+- `.claude/launch.json` starts the dev server for this app's browser preview.
+- There is no database and no Docker.
+
+**Code map:**
+- `src/App.tsx`: the shell and the only write path, `commit` (validate, cross-tab guard, one undo
+  step). It also runs the daily catalogue refresh, the move warnings, reset, and recovery mode.
+- Screens in `src/components/`:
+  - `Overview`, `PlanView`, `ResultsView`, `SettingsView`;
+  - `CoursePanel`, the side panel, which also handles adding a course;
+  - `AdvisorView`;
+  - `Onboarding`, plus `ImportDialog` and `ImportSteps`, shared by onboarding and the import
+    dialog;
+  - `Header`, `Modal` and `ui.tsx` (chips, bars, formatting).
+- Screen-specific CSS lives in `src/styles/*.css`. The design system is `src/index.css`, which
+  `main.tsx` loads before `App` so that component CSS wins.
+- Pure logic in `src/lib/`:
+  - `insights.ts`: timeline, progress, issues, credit rules, requisites, `zPrep`;
+  - `plan.ts`, `course.ts`, `results.ts`, `settings.ts`: helpers for each screen;
+  - `sources.ts`: Bílá kniha;
+  - `feeds.ts`: calendars;
+  - `advisor.ts`: the advisor context.
+- Server in `server/`:
+  - `handlers.ts` routes `/api/plan`, `/api/course`, `/api/search`, `/api/feed`,
+    `/api/kos/status` and `/api/advisor`;
+  - `bilakniha.ts`, `ics.ts`, `feeds.ts`, `kosapi.ts` and `advisor.ts`;
+  - `knowledge/rules.ts` holds the rules digest.
+- Each route also has a thin Vercel function in `api/`.
+- Tests: `npm test` runs 97+ Node tests over `src/lib` and `server/`.
 
 ## Next action
 
-1. **KOSapi access for FEL.** The user said on 2026-12-12 that they will arrange it. Because
-   they are at FEL, their data is only in FEL's instance (`api-test.fel.cvut.cz/kosapi/v3`), and
-   access there is requested from SVTI FEL. FIT's self-service registration would give only
-   the catalogue. Once credentials are in `frontend/.env.local`, `GET /api/kos/status` must
-   report `ok: true`. Then write the data endpoints in `server/kosapi.ts` against real
-   responses (see "Ideas not built yet" in `docs/data-sources.md`).
-2. **Check the iCal feeds against real links.** When the user pastes their HUB and Moodle URLs
-   in settings, check what the This week card shows and adjust `server/ics.ts` if the real
-   feeds differ from the synthetic samples.
-3. **UI redesign from Claude Design.** The user finds the current UI generic and
-   "AI-generated". A first version (artifact `59c560df-24ad-438f-98f5-2b1f826f2473`, five
-   boards: Přehled, Plán, Detail předmětu, Výsledky, Poradce) was reviewed on 2026-12-12. The
-   user is revising it and will send a new version; do not implement or restyle before then.
-   - **Feedback for the user's revision:**
-     - The 60 h weekly limit appears everywhere as a hard cap, but it was never confirmed
-       (see Decisions).
-     - The "Poradce" chat needs an LLM backend (Claude API key on Vercel, paid per use,
-       grades sent to the API) and real SZŘ ČVUT and FEL rule texts; the rules it quotes are
-       unverified placeholders.
-     - Settings and first-run screens are missing.
-     - Optional: a KOSapi offering status on plan cards and prerequisite warnings.
-   - **Fixes to make when implementing, whatever the revision says:**
-     - "Aktualizovat / Import z KOSu" can only mean a PDF upload; no available API returns
-       grades.
-     - Most "missing data" items are filled by Bílá kniha now.
-     - Teaching hours must be read-only "from KOS", or the daily refresh overwrites them.
-     - Add requisites, recommended semester, last offering and links to the course detail.
-     - The design dropped the HUB/Moodle feeds; put them next to "Tento semestr".
-
-4. **Deploy to Vercel, after the redesign** (decided 2026-12-12: hosting on Vercel, but the
-   user wants to deploy only once the Claude Design redesign is in). This needs the user's own account. In Vercel,
-   import the GitHub repo with **Root Directory `frontend`** and the Vite preset. The `api/`
-   functions are picked up automatically. Bílá kniha and the feeds need no environment
-   variables; KOSapi needs the `KOSAPI_*` variables from `frontend/.env.example`. Not verified yet: whether Vercel's function build accepts the `.ts`
-   extension in `api/*.ts` → `../server/handlers.ts` imports, which the Node test runner
-   requires. Check this on the first deploy. Then retire the ChatGPT Sites deployment and
-   `frontend/.openai/hosting.json`.
+1. **Deploy to Vercel**, now that the redesign is in (decided 2026-12-12). This needs the user's
+   own account.
+   - In Vercel, import the GitHub repo with **Root Directory `frontend`** and the Vite preset.
+     The `api/` functions are picked up automatically.
+   - `frontend/vercel.json` gives `api/advisor.ts` up to 300 s; check that the plan allows it.
+   - Environment variables:
+     - `ANTHROPIC_API_KEY`, and **`ADVISOR_ACCESS_TOKEN`**, otherwise anyone with the URL spends
+       the user's API credit;
+     - `KOSAPI_*`, once FEL access exists.
+   - Not verified yet:
+     - whether Vercel's function build accepts the `.ts` extension in the
+       `api/*.ts` → `../server/*.ts` imports (the Node test runner requires them);
+     - whether a streamed `Response` body works from a Vercel Node function.
+   - Then retire the Sites deployment and `frontend/.openai/hosting.json`.
+2. **Turn the advisor on and check it with real answers.**
+   - The user puts `ANTHROPIC_API_KEY` in `frontend/.env.local` and restarts the dev server.
+   - Nothing has called Claude live yet: no real answers have been seen, the cache hit rate is
+     unknown, and the stop button has not been tried against a real stream. Neither has the
+     refusal fallback, which uses beta `server-side-fallback-2026-07-01` in `server/advisor.ts`;
+     drop it if the API rejects the beta.
+   - Unmeasured cost estimate: a few cents for a rules question, about 10–40 cents for a course
+     recommendation.
+3. **KOSapi access for FEL.** The user is sending the request to Jakub Jirůtka (SVTI FEL,
+   jirutjak@cvut.cz, the contact on the KOSapi wiki's "KOSapi FEL" section). The email was
+   drafted in the 2026-12-12 session; it asks for read-only course instances and the user's
+   own enrollments.
+   - FIT's self-service registration would give only the catalogue, so it is no substitute.
+   - When credentials are in `.env.local`, `GET /api/kos/status` must report `ok: true`.
+   - Then write the data endpoints in `server/kosapi.ts` against real responses, behind an
+     access check (see Safety constraints).
+   - The redesign's "vypsáno · 112/150 / zatím nevypsáno / plno" chips on plan cards are the
+     first consumer.
+4. **Check the iCal feeds against real links.** When the user pastes their HUB and Moodle URLs
+   in Nastavení → Kalendáře, compare what Přehled → Tento semestr (Dnes, Termíny) and the
+   course panel show with the real calendars. Adjust `server/ics.ts` if the real feeds differ
+   from the synthetic samples.
 
 ## Decisions already settled
 
@@ -109,13 +143,39 @@ preview. There is no database and no Docker.
   seed for PDF imports.
 - **Personal calendar feeds stay out of `StudyState`.** The HUB timetable and Moodle
   deadline links carry personal tokens, so they live under `semester-v2-feeds` (`lib/feeds.ts`)
-  and never reach backups. `POST /api/feed` fetches only the two allowed endpoints. The
-  This week card on the overview (`components/ThisWeek.tsx`) shows them.
+  and never reach backups. `POST /api/feed` fetches only the two allowed endpoints.
+  `components/useFeeds.ts` loads them once per page. The overview's Dnes and Termíny cards
+  and the course panel show them.
+- **The redesign is the Claude Design artifact `59c560df-24ad-438f-98f5-2b1f826f2473`**
+  (the second version, with Nastavení, Onboarding 1–3 and Stavy; implemented 2026-12-12).
+  - "Nahrát nový výpis (PDF)" is the only way to update results, because no API gives grades.
+  - Catalogue facts are read-only with a "KOS" mark. The exception is courses where KOS gives
+    no weekly hours (BBPROJ4 "4s"): the user may enter those by hand, which sets
+    `hoursSource: 'user'`, and the refresh keeps them.
+  - The onboarding no longer promises "plán ti sestavím sám"; the app does not build a plan
+    automatically.
+- **The weekly limit is optional** (`settings.weekBudget: number | null`, starts unset).
+  `migrate` in `model.ts` turns a stored 60, the ChatGPT default, into "not set" exactly once,
+  recorded in `StudyState.migrations`. A 60 the user types later stays.
+- **Poradce runs on the Claude API**, server-side only (`server/advisor.ts`, `claude-opus-5-5`
+  by default, overridable with `ADVISOR_MODEL`).
+  - The browser builds a compact context (`lib/advisor.ts`): grades per semester, credits per
+    year, the plan, groups, the limit and stated interests. It leaves out the name, teachers and
+    dates. **Grades do go to Anthropic**; the UI says so.
+  - Tools: catalogue search, a course's syllabus from Bílá kniha, `get_rules`, and suggestion
+    cards whose facts come from Bílá kniha, not from the model.
+  - Conversations live under `semester-v2-advisor` and never reach backups; a reset clears them.
+- **Study rules come only from the regulation texts.** `server/knowledge/rules.ts` is a digest in
+  our own words, with every rule cited by article; the full texts are not in the repo. Sources
+  and gaps are in `docs/data-sources.md`. When a document changes, update the digest and its
+  citations together; a test enforces that every rule is cited.
 - **Empty survey links get the Anketa results link** (`anketaLink` in `lib/sources.ts`), in the
   form Moodle FEL's course pages use. A link the user typed stays.
-- **New Course fields are optional, so `schemaVersion` stays 2.** That covers `completion`,
-  `range`, `nameEn`, `webLink`, `bkLink`, `requisites`, `recommendedSemester`, `offered` and
-  `syncedAt`, plus `StudyState.catalogue`. Old data and backups validate unchanged.
+- **New fields are optional, so `schemaVersion` stays 2.**
+  - On Course: `completion`, `range`, `nameEn`, `webLink`, `bkLink`, `requisites`,
+    `recommendedSemester`, `offered`, `syncedAt` and `hoursSource`.
+  - On StudyState: `catalogue` and `migrations`.
+  - Old data and backups validate unchanged.
 - **Do not rebuild V2 from scratch.** The redesign changes the look. The data model, import
   and planning logic stay.
 - **Details on demand, but the key numbers stay visible.** The user asked for much less on
@@ -175,6 +235,24 @@ preview. There is no database and no Docker.
   onboarding. There is no `onboardingComplete` flag.
 - **V1 migration** maps V1 planning semesters 1–4 to `B261`, `B262`, `B271` and `B272`,
   normalises course codes (including codes taken from KOS URLs) and merges duplicates.
+- **The 40-credit rule, as the regulations really say it.**
+  - SZŘ ČVUT čl. 14 odst. 4 requires 40 credits in every academic year after the first;
+    missing it ends the study.
+  - Odst. 5 lets the dean *set another number* when fewer than 40 credits are missing to 180.
+    It is discretionary, not automatic. The user remembered it as "20 compulsory credits", which
+    is wrong.
+  - FEL notice 4/2016 bod 2: with only the thesis and at most 30 more credits left, two thirds
+    of the enrolled credits are enough.
+  - FEL SD_2026_04 čl. 2.1.2 and 2.1.4: every semester needs 20–40 enrolled credits.
+  - `yearChecks` and `issues` in `insights.ts` implement all of this.
+  - With the September plan (20 / 20 / 17 / 20), the final year 2027/28 falls under the 2/3
+    rule and is not flagged.
+- **A course can be enrolled at most twice** (SZŘ čl. 6 odst. 5). Failing a compulsory or
+  compulsory-elective course on the second enrolment ends the study (čl. 9 odst. 3, čl. 10
+  odst. 5). That is the course panel's "poslední pokus".
+- **Requisite groups such as "BEZBM" can't be resolved.** `checkRequisites` reports them as
+  "unknown", and the panel says "nelze ověřit" rather than "splněno". It looks like the
+  safety-training group, but that is not confirmed.
 - **What Bílá kniha corrected in the hand-made catalogue:** the 18 compulsory electives had
   no extent at all, and `B4B36ZUI` has been a winter course since B261 (it was summer until
   B252). The thesis `BBAP20` has the extent `12S`, so it now shows 12 seminar hours a week.
@@ -195,16 +273,22 @@ preview. There is no database and no Docker.
 
 - `npm run lint` lints JS/JSX only, not TS/TSX, so a passing lint proves nothing about V2.
   `npm run build` (`tsc -b`) is the actual type check.
-- There is no CI (`.github/workflows/` does not exist) and no end-to-end browser tests. The
-  only automated tests are 10 unit tests on synthetic data in `frontend/tests/study.test.ts`.
-- Several source files are extremely compact, with whole components on a handful of long
-  lines (e.g. `CourseDialog.tsx`). Reformat a file only in a commit of its own, never mixed
-  with a functional change.
-- No accessibility audit has been done, and drag-and-drop does not work on touch screens.
-  `TODO.md` is an old V1 mobile backlog, not the current plan.
-- The live deployment is stale (see Working copy state) until hosting moves. Where no `/api`
-  exists (Sites, Pages, `npm run preview`), lookups fail with a message and fall back to the
-  bundled catalogue, and the daily refresh skips silently.
+- There is no CI (`.github/workflows/` does not exist) and no end-to-end browser tests. The unit
+  tests cover `src/lib` and `server/`, not the components.
+- Some pre-redesign files are still extremely compact, with whole modules on a handful of long
+  lines: `model.ts`, `imports.ts`, `storage.ts`, `catalogue.ts`. Reformat a file only in a commit
+  of its own, never mixed with a functional change.
+- No KOS PDF has gone through the new onboarding or import dialog; their preview logic is
+  unit-tested with synthetic data. The advisor has not run against the live API. The feeds have
+  not been tried with real links.
+- Drag and drop does not work on touch screens. In the course panel, the semester select is the
+  keyboard and touch path.
+- With two tabs of the app open, a write in one shows "Data se změnila v jiné kartě" in the
+  other. That is the intended guard, but it is noisy, because the daily catalogue refresh on
+  load also writes.
+- The live deployment is stale (see Working copy state). Where no `/api` exists (Sites, Pages,
+  `npm run preview`), lookups fail with a message and fall back to the bundled catalogue, and
+  the daily refresh skips silently.
 
 ## Safety constraints
 
@@ -227,6 +311,13 @@ preview. There is no database and no Docker.
 - **KOSapi app credentials can read any FEL student's enrollments.** Any endpoint that
   returns personal KOS data must be gated. It must never take an arbitrary username from the
   request, because the Vercel URL is public.
+- **The advisor spends the user's Anthropic credit and receives their grades.** On any public
+  deployment, set `ADVISOR_ACCESS_TOKEN` and a spend limit in the Claude Console.
+  `ANTHROPIC_API_KEY` lives only in `.env.local` or the platform's environment, never in the
+  bundle or the repo.
+- **In recovery mode** (stored data unreadable), the in-memory state is a blank placeholder.
+  "Stáhnout zálohu" then downloads the raw stored record (`exportRaw`), and no undo leads back
+  to the placeholder.
 
 ## Environment traps that have cost time
 
