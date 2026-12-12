@@ -1,0 +1,173 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { initialState } from '../src/lib/catalogue.ts'
+import type { Course, Enrollment, StudyState } from '../src/lib/model.ts'
+import { checkRequisites, type RequisiteCheck } from '../src/lib/insights.ts'
+import {
+  applyManual, attemptState, blankCourse, completionText, courseDeadlines, courseHistory, courseLinks, courseMeta,
+  groupOptions, historyLine, historyText, historyTitle, isOffCatalogue, lastOfferedText, manualDraft, manualProblem,
+  manualRange, metaText, offlineCourse, parseSelfStudy, placementOptions, recommendedText, requisiteSummary,
+  requisiteText, seasonText, selfStudyInput, webLinkLabel,
+} from '../src/lib/course.ts'
+import type { FeedEvent } from '../src/lib/sourceTypes.ts'
+
+function enrollment(code: string, semester: string, grade: string, credits: number, completion = 'Z,ZK', assessment = 'Z', date = grade ? '30. 1. 2025' : ''): Enrollment {
+  return { id: `${semester}:${code}`, code, semester, grade, credits, completion, assessment, role: 'P', date, teacher: '', source: 'synthetic test' }
+}
+
+function study(): StudyState {
+  const s = initialState()
+  s.enrollments = [
+    enrollment('B0B01LAGA', 'B241', 'B', 7),
+    enrollment('B2B31ZEOA', 'B242', 'F', 5),
+    enrollment('B2B31ZEOA', 'B252', 'E', 5, 'Z,ZK', 'Z', '19. 6. 2026'),
+    enrollment('B0B01STP', 'B252', 'F', 5),
+    enrollment('B3B02FY2', 'B251', '', 6, 'Z,ZK', 'N'),
+    enrollment('BAB31GEN', 'B261', '', 3, 'ZK', ''),
+  ]
+  s.plans[0].placements = { BAB31GEN: 'B261', B0B01STP: 'B262', B3B02FY2: 'B271' }
+  return s
+}
+
+const course = (s: StudyState, code: string) => s.courses.find(c => c.code === code)!
+
+test('Meta line: credits, weekly teaching hours and season', () => {
+  const s = study()
+  const opt = { ...course(s, 'B0B33OPT'), lectures: 4, practices: 2, labs: 0, season: 'both' as const }
+  assert.equal(metaText(courseMeta(opt, 45)), '7 kr. · 4,5 h týdně · zima i léto')
+  assert.equal(metaText(courseMeta({ ...opt, season: 'winter' }, 45)), '7 kr. · 4,5 h týdně · jen zima')
+  assert.equal(courseMeta({ ...opt, hoursKnown: false }, 45).hours, '? h', 'unknown extent is not shown as 0')
+  assert.deepEqual(['both', 'winter', 'summer', 'unknown'].map(v => seasonText(v as Course['season'])), ['zima i léto', 'jen zima', 'jen léto', 'období ?'])
+})
+
+test('Catalogue rows: completion, extent, recommended semester, last offering', () => {
+  const s = study()
+  const c: Course = { ...course(s, 'B0B33OPT'), completion: 'Z,ZK', range: '4P+2C', recommendedSemester: 4, offered: ['B261', 'B251'] }
+  assert.equal(completionText(c.completion), 'Z, ZK')
+  assert.equal(completionText(undefined), '')
+  assert.equal(recommendedText(c), '4. semestr')
+  assert.equal(recommendedText({ ...c, recommendedSemester: undefined }), '')
+  assert.equal(lastOfferedText(c), 'zima 2026/27')
+  assert.equal(manualRange({ ...c, lectures: 2, practices: 0, labs: 1.5, hoursKnown: true }), '2P+1,5L')
+  assert.equal(manualRange({ ...c, hoursKnown: false }), '')
+})
+
+test('Placement options: unplaced plus the four semesters, the current one marked', () => {
+  const options = placementOptions()
+  assert.deepEqual(options.map(o => o.value), ['', 'B261', 'B262', 'B271', 'B272'])
+  assert.equal(options[0].label, 'Nezařazeno')
+  assert.equal(options[1].label, 'Zima 2026/27 · probíhá')
+  assert.equal(options[2].label, 'Léto 2026/27')
+})
+
+test('Self-study input: empty is unknown, never 0', () => {
+  assert.equal(parseSelfStudy(''), null)
+  assert.equal(parseSelfStudy('  '), null)
+  assert.equal(parseSelfStudy('0'), 0)
+  assert.equal(parseSelfStudy('2,5'), 2.5)
+  assert.equal(parseSelfStudy('-1'), undefined)
+  assert.equal(parseSelfStudy('200'), undefined)
+  assert.equal(selfStudyInput(3.5), '3,5')
+  assert.equal(selfStudyInput(null), '')
+})
+
+test('Enrolment conditions: summary and row text', () => {
+  const s = study()
+  const target: Course = { ...course(s, 'B0B33OPT'), requisites: ['Podmínkou zápisu na tento předmět je, že student již dříve zapsal předmět B0B01LAGA.'] }
+  const checks = checkRequisites(s, target)
+  assert.deepEqual(requisiteSummary(checks), { kind: 'ok', label: 'splněno' })
+  assert.equal(requisiteText(checks[0]), 'Lineární algebra (B0B01LAGA) · splněno 30. 1. 2025')
+  assert.deepEqual(requisiteSummary([]), { kind: 'none', label: '—' })
+
+  const base = checks[0]
+  const planned: RequisiteCheck = { ...base, status: 'planned', when: 'Léto 2026/27' }
+  const missing: RequisiteCheck = { ...base, status: 'missing', when: null, ok: false }
+  assert.equal(requisiteText(planned), 'Lineární algebra (B0B01LAGA) · v plánu Léto 2026/27')
+  assert.equal(requisiteText(missing), 'Lineární algebra (B0B01LAGA) · chybí')
+  assert.deepEqual(requisiteSummary([base, missing]), { kind: 'broken', label: 'nesplněno' })
+  const group: RequisiteCheck = { ...base, code: null, name: null, status: 'unknown', when: null, requisite: { ...base.requisite, code: null, group: 'BEZBM' } }
+  assert.equal(requisiteText(group), 'ze skupiny BEZBM · nelze ověřit')
+  assert.deepEqual(requisiteSummary([group]), { kind: 'unknown', label: 'nelze ověřit' }, 'nothing checked is not "splněno"')
+  assert.deepEqual(requisiteSummary([base, group]), { kind: 'ok', label: 'splněno' })
+})
+
+test('History lines: grade with date, credit only, in progress', () => {
+  const s = study()
+  assert.deepEqual(courseHistory(s, 'B2B31ZEOA').map(e => historyText(historyLine(e))), ['Léto 2025/26 · E · 19. 6. 2026', 'Léto 2024/25 · F · 30. 1. 2025'])
+  const fy2 = historyLine(courseHistory(s, 'B3B02FY2')[0])
+  assert.equal(historyText(fy2), 'Zima 2025/26 · zápočet N')
+  assert.equal(fy2.tone, 'bad')
+  assert.equal(historyLine(courseHistory(s, 'BAB31GEN')[0]).result, 'probíhá')
+  assert.equal(historyTitle(courseHistory(s, 'B3B02FY2')), 'Minule')
+  assert.equal(historyTitle(courseHistory(s, 'B2B31ZEOA')), 'Historie')
+  assert.equal(historyTitle(courseHistory(s, 'BAB31GEN')), 'Historie', 'an enrollment still running is not "last time"')
+})
+
+test('Attempts: a failed, not passed course has one enrollment left (SZŘ čl. 6)', () => {
+  const s = study()
+  assert.equal(attemptState(courseHistory(s, 'B0B01STP')), 'last', 'F, not passed yet')
+  assert.equal(attemptState(courseHistory(s, 'B3B02FY2')), 'last', 'zápočet N counts as failed')
+  assert.equal(attemptState(courseHistory(s, 'B2B31ZEOA')), null, 'failed, then passed')
+  assert.equal(attemptState(courseHistory(s, 'BAB31GEN')), null, 'first enrollment still running')
+  assert.equal(attemptState([enrollment('X1', 'B241', 'F', 4), enrollment('X1', 'B251', 'F', 4)]), 'none')
+})
+
+test('Deadlines: only this course, upcoming, soonest first', () => {
+  const now = Date.parse('2026-12-12T10:00:00Z')
+  const ev = (uid: string, start: string, courseCode: string | null): FeedEvent => ({ uid, summary: uid, start, end: null, allDay: false, location: '', description: '', categories: [], courseCode })
+  const events = [ev('later', '2027-01-07T09:00:00Z', 'B0B33OPT'), ev('past', '2026-12-01T09:00:00Z', 'B0B33OPT'), ev('other', '2026-12-14T09:00:00Z', 'B4B33RPZ'), ev('soon', '2026-12-18T09:00:00Z', 'B0B33OPT'), ev('far', '2027-06-01T09:00:00Z', 'B0B33OPT')]
+  assert.deepEqual(courseDeadlines(events, 'B0B33OPT', now).map(e => e.uid), ['soon', 'later'])
+})
+
+test('Links: labelled by host, invalid URLs dropped', () => {
+  assert.equal(webLinkLabel('https://moodle.fel.cvut.cz/courses/B0B33OPT'), 'Moodle')
+  assert.equal(webLinkLabel('https://cw.fel.cvut.cz/wiki/courses/b0b33opt/start'), 'CourseWare')
+  assert.equal(webLinkLabel('https://example.org/'), 'Web předmětu')
+  const s = study()
+  const c: Course = { ...course(s, 'B0B33OPT'), bkLink: 'https://bilakniha.cvut.cz/cs/predmet1.html', webLink: 'javascript:alert(1)', surveyLink: 'https://anketa.is.cvut.cz/x/' }
+  assert.deepEqual(courseLinks(c).map(l => l.label), ['KOS', 'Bílá kniha', 'Anketa'])
+  assert.deepEqual(courseLinks({ ...c, kosLink: '', webLink: 'https://cw.fel.cvut.cz/b261/courses/x' }).map(l => `${l.label} ${l.href}`), [
+    'KOS https://kos.cvut.cz/course-syllabus/B0B33OPT',
+    'Bílá kniha https://bilakniha.cvut.cz/cs/predmet1.html',
+    'CourseWare https://cw.fel.cvut.cz/b261/courses/x',
+    'Anketa https://anketa.is.cvut.cz/x/',
+  ])
+})
+
+test('Off catalogue: no catalogue data after a sync, or unknown to the bundled catalogue', () => {
+  const s = study()
+  const synced: Course = { ...course(s, 'B0B33OPT'), syncedAt: '2026-12-12T08:00:00Z' }
+  assert.equal(isOffCatalogue(s, course(s, 'B0B33OPT')), false, 'never synced, in the bundled catalogue')
+  assert.equal(isOffCatalogue(s, blankCourse('BV002FC')), true, 'never synced, unknown code')
+  s.catalogue = { source: 'bilakniha', planId: '30018325', syncedAt: '2026-12-12T08:00:00Z', generatedAt: null }
+  assert.equal(isOffCatalogue(s, synced), false)
+  assert.equal(isOffCatalogue(s, course(s, '2241050')), true, 'synced study, but this course got no catalogue data')
+})
+
+test('Manual form: validated like the old dialog, hours known once entered', () => {
+  const draft = { ...manualDraft(blankCourse('BV002FC')), name: 'Fyzikální čtvrtky', credits: '1' }
+  assert.equal(draft.lectures, '', 'unknown hours start empty, not 0')
+  assert.equal(manualDraft(blankCourse('BV002FC')).credits, '', 'a new course starts with empty credits')
+  assert.equal(manualProblem(draft), '')
+  assert.match(manualProblem({ ...draft, code: 'b0' }), /kód/)
+  assert.match(manualProblem({ ...draft, name: ' ' }), /název/)
+  assert.match(manualProblem({ ...draft, credits: '' }), /kredity/i)
+  assert.match(manualProblem({ ...draft, credits: '2.5' }), /celé číslo/)
+  assert.match(manualProblem({ ...draft, labs: '81' }), /Hodiny/)
+
+  const unknown = applyManual(blankCourse('BV002FC'), draft)
+  assert.equal(unknown.hoursKnown, false)
+  assert.equal(unknown.selfStudy, null)
+  const known = applyManual(blankCourse('BV002FC'), { ...draft, lectures: '2', group: 'electiveCore', completion: 'KZ', season: 'winter' })
+  assert.deepEqual([known.hoursKnown, known.lectures, known.practices, known.role, known.completion, known.season], [true, 2, 0, 'PV', 'KZ', 'winter'])
+  assert.equal(applyManual(known, { ...manualDraft(known), completion: '' }).completion, undefined, '"nevím" clears completion')
+  assert.deepEqual(groupOptions('other').map(o => o.label), ['Odborné povinně volitelné', 'Volitelné'])
+  assert.equal(groupOptions('core').length, 3, 'keeps a group outside the two offered')
+})
+
+test('Offline fallback uses the bundled data and fills the Anketa link', () => {
+  const c = offlineCourse('B0B36DBS')!
+  assert.equal(c.name, 'Databázové systémy')
+  assert.match(c.surveyLink, /anketa\.is\.cvut\.cz.*B0B36DBS/)
+  assert.equal(offlineCourse('XXX123'), null)
+})

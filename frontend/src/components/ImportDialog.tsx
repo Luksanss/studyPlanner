@@ -1,7 +1,93 @@
 import { useState } from 'react'
-import { FileUp, CheckCircle2, AlertTriangle, ExternalLink, FileText } from 'lucide-react'
-import { readImport } from '../lib/readFile'
-import { mergeImport, parseJsonImport, previewCredits, type ImportPreview } from '../lib/imports'
-import { earnedCredits, isPassed, semesterLabel, type StudyState } from '../lib/model'
+import { AlertTriangle, Info } from 'lucide-react'
+import { mergeImport, type ImportPreview } from '../lib/imports'
+import type { StudyState } from '../lib/model'
+import { plural } from '../lib/insights'
+import { currentHistory, type ImportMode } from '../lib/settings'
 import Modal from './Modal'
-export default function ImportDialog({state,onClose,onApply,embedded=false,pdfOnly=false}:{state:StudyState;onClose:()=>void;onApply:(s:StudyState)=>void;embedded?:boolean;pdfOnly?:boolean}){const [preview,setPreview]=useState<ImportPreview|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[text,setText]=useState(''),[showText,setShowText]=useState(false);async function fileChanged(file?:File){if(!file)return;setLoading(true);setError('');setPreview(null);try{if(pdfOnly&&!file.name.toLowerCase().endsWith('.pdf'))throw new Error('Vyber český PDF výpis studijních výsledků z KOSu.');setPreview(await readImport(file))}catch(e){setError(e instanceof Error?e.message:'Soubor se nepodařilo přečíst.')}finally{setLoading(false)}}function commit(){try{onApply(mergeImport(state,preview!))}catch(e){setError(e instanceof Error?e.message:'Import se nepodařilo uložit.')}}const content=<><div className="modal-body">{!preview?<><div className="import-intro"><div className="welcome-symbol"><FileUp size={30}/></div><h3>Výsledky z KOSu, bez přepisování.</h3><p>V KOSu otevři Studijní výsledky → Tisk studijních výsledků → Česky. Stažené PDF vyber níže.</p><a href="https://kos.cvut.cz/study-results" target="_blank" rel="noreferrer">Otevřít KOS <ExternalLink size={13}/></a></div><label className={`file-drop ${loading?'loading':''}`}><FileText size={25}/><strong>{loading?'Čtu a kontroluji výpis…':pdfOnly?'Vybrat PDF výpis':'Vybrat PDF nebo JSON soubor'}</strong><span>{pdfOnly?'Český výpis studijních výsledků z KOSu':'PDF z KOSu · záloha V2 · export původního plánu V1'}</span><input type="file" accept={pdfOnly?'.pdf':'.pdf,.json'} aria-label="Vybrat soubor pro import" disabled={loading} onChange={e=>fileChanged(e.target.files?.[0])}/></label><p className="small centered">Zpracování probíhá v prohlížeči. Rodné číslo a další identifikační údaje z PDF se neukládají.</p>{!pdfOnly&&<button className="button ghost" onClick={()=>setShowText(!showText)}>{showText?'Skrýt vložení JSON':'Nebo vložit JSON zálohu'}</button>}{showText&&<div className="field"><label htmlFor="json-text">JSON záloha</label><textarea id="json-text" rows={5} value={text} onChange={e=>setText(e.target.value)}/><button className="button" onClick={()=>{try{setError('');setPreview(parseJsonImport(text))}catch(e){setError((e as Error).message)}}}>Zkontrolovat JSON</button></div>}</>:<><div className="import-success"><CheckCircle2 size={28}/><div><h3>{preview.kind==='results'?'Výpis je připravený k importu':preview.kind==='legacy'?'Původní plán je připravený':'Záloha je připravená'}</h3><p>Zkontroluj přehled. Změny se uloží až po potvrzení.</p></div></div><div className="import-stats"><div><strong>{preview.enrollments.length||preview.courses.length}</strong><span>{preview.enrollments.length?'zápisů předmětů':'předmětů'}</span></div><div><strong>{previewCredits(preview)}</strong><span>získaných kreditů</span></div><div><strong>{preview.kind==='legacy'?Object.values(preview.placements||{}).filter(Boolean).length:new Set(preview.enrollments.map(e=>e.semester)).size}</strong><span>{preview.kind==='legacy'?'zařazených předmětů':'semestrů'}</span></div></div>{preview.official?.credits!==null&&preview.official?.credits!==undefined&&<p className="success-note"><CheckCircle2 size={16}/>Součet {previewCredits(preview)} kreditů odpovídá výpisu KOS.</p>}<div className="import-notes">{preview.notes.map(n=><p key={n}>{n}</p>)}</div>{preview.kind==='results'&&<div className="import-records"><table><thead><tr><th>Předmět</th><th>Semestr</th><th>Výsledek</th></tr></thead><tbody>{preview.enrollments.map(e=><tr key={e.id}><td>{preview.courses.find(c=>c.code===e.code)?.name}<small>{e.code}</small></td><td>{semesterLabel(e.semester)}</td><td><span className={isPassed(e)?'green':e.grade==='F'||e.assessment==='N'?'amber':''}>{e.grade||e.assessment||'—'}</span></td></tr>)}</tbody></table></div>}{preview.kind==='legacy'&&<p className="small">Tvoje historie ({earnedCredits(state)} získaných kreditů) zůstane zachovaná. Zařazení importovaných předmětů se přenese do aktivní varianty.</p>}</>}{error&&<div className="error-message" role="alert"><AlertTriangle size={18}/>{error}</div>}</div><div className="modal-actions"><button className="button" onClick={preview?()=>{setPreview(null);setError('')}:onClose}>{preview?'Zpět':embedded?'Upravit jméno':'Zavřít'}</button>{preview&&<button className="button primary" onClick={commit}>{preview.kind==='backup'?'Obnovit tuto zálohu':'Importovat data'}</button>}</div></>;return embedded?<section className="surface onboarding-import">{content}</section>:<Modal title="Import studijních dat" onClose={onClose} wide>{content}</Modal>}
+import { KOS_STEPS, PreviewBody, PreviewSource, PrivacyNote, UploadArea, useImportReader } from './ImportSteps'
+import '../styles/settings.css'
+
+/**
+ * A new KOS transcript (from the header) or a backup restore (from settings). Shows what was
+ * read and saves nothing until the user confirms; the app commits the merged result. The user
+ * can switch between PDF and backup inside the dialog, so onApply also says what was applied.
+ */
+export default function ImportDialog({ state, mode: initialMode = 'pdf', onClose, onApply }: {
+  state: StudyState
+  mode?: ImportMode
+  onClose: () => void
+  onApply: (next: StudyState, kind: ImportPreview['kind']) => void
+}) {
+  const [mode, setMode] = useState<ImportMode>(initialMode)
+  const reader = useImportReader(mode)
+  const { preview } = reader
+  const title = mode === 'pdf' ? 'Nahrát nový výpis z KOSu' : 'Obnovit ze zálohy'
+  const now = currentHistory(state)
+
+  function apply() {
+    if (!preview) return
+    try {
+      onApply(mergeImport(state, preview), preview.kind)
+    } catch (e) {
+      reader.setError(e instanceof Error ? e.message : 'Import se nepodařilo uložit.')
+    }
+  }
+
+  function switchMode() {
+    reader.reset()
+    setMode(mode === 'pdf' ? 'backup' : 'pdf')
+  }
+
+  return <Modal label={title} onClose={onClose} wide>
+    <div className="dialog-body import-dialog">
+      <h2>{preview ? 'Tohle jsem načetl. Sedí to?' : title}</h2>
+
+      {!preview && <>
+        <p>{mode === 'pdf' ? KOS_STEPS : 'Vyber JSON zálohu, kterou sis stáhl v Nastavení.'}</p>
+        <UploadArea mode={mode} busy={reader.busy} onFile={reader.read} />
+        <PrivacyNote mode={mode} />
+        {mode === 'pdf'
+          ? <div className="note-line"><Info size={14} /><span>Nový výpis nahradí historii studia z minulého výpisu. Plány, poznámky a nastavení zůstanou.</span></div>
+          : <ReplaceWarning />}
+      </>}
+
+      {preview && <>
+        <p><PreviewSource preview={preview} fileName={reader.fileName} /></p>
+        <PreviewBody preview={preview} />
+        {preview.kind === 'results' && <span className="hint">
+          Teď tu máš {now.credits} kr. a {now.enrollments} {plural(now.enrollments, 'zápis', 'zápisy', 'zápisů')}. Po potvrzení platí nový výpis.
+        </span>}
+        {preview.kind === 'backup' && <ReplaceWarning />}
+        {preview.kind === 'legacy' && <>
+          <span className="hint">Předměty a jejich zařazení přidám do aktivní varianty plánu. Výsledky studia zůstanou.</span>
+          {preview.notes.map(note => <span className="hint" key={note}>{note}</span>)}
+        </>}
+      </>}
+
+      {reader.error && <p className="error" role="alert">{reader.error}</p>}
+    </div>
+
+    <div className="dialog-actions">
+      {preview ? <>
+        <button type="button" className="link-btn start" onClick={reader.reset}>Nahrát jiný soubor</button>
+        <button type="button" className="btn" onClick={onClose}>Zrušit</button>
+        <button type="button" className="btn primary" onClick={apply}>
+          {preview.kind === 'backup' ? 'Obnovit zálohu' : preview.kind === 'legacy' ? 'Přidat do plánu' : 'Nahrát výpis'}
+        </button>
+      </> : <>
+        <button type="button" className="link-btn start" onClick={switchMode} disabled={reader.busy}>
+          {mode === 'pdf' ? 'Mám zálohu (JSON) – obnovit' : 'Nahrát výpis z KOSu (PDF)'}
+        </button>
+        <button type="button" className="btn" onClick={onClose}>Zavřít</button>
+      </>}
+    </div>
+  </Modal>
+}
+
+function ReplaceWarning() {
+  return <div className="alert warn">
+    <AlertTriangle size={16} color="#B34A0A" />
+    <div>Záloha nahradí všechno v tomto prohlížeči: výsledky, plány, poznámky i nastavení. Odkazy na kalendáře zůstanou.</div>
+  </div>
+}

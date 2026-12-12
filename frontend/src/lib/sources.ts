@@ -47,7 +47,9 @@ export function toCourse(src: SourceCourse, options: { plan?: SourcePlan; existi
   }
   const hours = src.extent.known
     ? { lectures: src.extent.lectures, practices: src.extent.practices, labs: src.extent.labs, hoursKnown: true }
-    : { lectures: base.lectures, practices: base.practices, labs: base.labs, hoursKnown: false }
+    // KOS gives no usable extent ("4s"): keep whatever hours exist, and keep them confirmed if the
+    // user entered them by hand (CoursePanel "Doplnit hodiny"). A new course starts unverified.
+    : { lectures: base.lectures, practices: base.practices, labs: base.labs, hoursKnown: existing ? existing.hoursKnown !== false : false }
   return {
     ...base,
     ...hours,

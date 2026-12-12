@@ -1,0 +1,83 @@
+/* Course detail panel (components/CoursePanel.tsx). Course.dc.html spacing on top of the shared
+   panel classes in index.css; everything is scoped to .course-head, .course-body and friends. */
+
+.course-head { gap: 8px; padding: 18px 20px 18px 24px; border-bottom-color: var(--line); }
+.course-head .panel-top { flex-wrap: wrap; }
+.course-head .panel-top .code { font-size: 12.5px; }
+.course-head .panel-title { font-size: 24px; line-height: 1.25; }
+.course-head .icon-btn { width: 32px; height: 32px; }
+.course-head .panel-meta { margin: 0; }
+.panel-kicker { font-size: 12.5px; color: var(--muted); }
+
+.course-body { padding: 4px 24px 20px; }
+.course-body .prop { gap: 12px; border-bottom: 0; font-size: 14px; }
+.course-body .prop + .prop { border-top: 1px solid var(--divider); }
+.course-body .prop.top { align-items: flex-start; }
+.course-body .prop.with-note > .label { padding-top: 9px; }
+.course-body .prop > .label { width: 128px; }
+.course-body .prop > .value { flex: 1 1 auto; flex-wrap: wrap; gap: 6px 8px; }
+.course-body .prop .select { height: 36px; font-size: 14px; }
+.course-body .inline-input { height: 36px; }
+.course-body .inline-input input { font-size: 14px; }
+.course-body .inline-input.invalid { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+.prop-note { flex-basis: 100%; font-size: 12.5px; color: var(--muted); text-align: right; line-height: 1.4; }
+.prop-note.error { color: var(--red); }
+.range { font-family: var(--mono); font-size: 13px; }
+
+/* Enrolment conditions */
+.req-details summary { justify-content: flex-end; gap: 8px; }
+.req-details .chev { color: var(--muted); flex: none; transition: transform 0.15s; }
+.req-details[open] .chev { transform: rotate(180deg); }
+.req-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.req-status.ok { color: var(--green); }
+.req-status.broken { color: var(--orange); }
+.req-status.unknown { color: var(--muted); font-weight: 400; }
+.req-line { margin: 8px 0 0; font-size: 13px; line-height: 1.45; color: var(--muted); text-align: right; }
+.req-line.missing { color: var(--orange); }
+
+/* Note */
+.note-prop { flex-wrap: wrap; }
+.note-text { flex-basis: 100%; margin: -4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
+.note-edit { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.note-edit .note-box { margin-top: 0; font-size: 14px; line-height: 1.4; }
+
+/* Sections */
+.course-body .panel-section { display: flex; flex-direction: column; border-top: 1px solid var(--divider); }
+.course-body .panel-section-head { border-bottom: 0; padding-bottom: 4px; gap: 8px; }
+.course-body .panel-section-head h2 { font-size: inherit; font-weight: inherit; }
+.course-body .history-line { padding: 8px 0; border-top: 1px solid var(--divider); font-size: 14px; }
+.deadline-list { list-style: none; margin: 0; padding: 0; }
+.deadline-list li { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-top: 1px solid var(--divider); }
+.deadline-list .feed-when { flex: none; width: 76px; font-weight: 500; }
+.deadline-title { flex: 1 1 auto; min-width: 0; font-size: 14px; }
+.course-links { padding-top: 18px; margin-top: 12px; border-top: 1px solid var(--divider); }
+.course-links .btn { padding: 0 10px; }
+
+/* Remove confirmation */
+.confirm-strip { display: flex; flex-direction: column; gap: 10px; padding: 12px 24px; background: var(--red-soft); border-bottom: 1px solid #E4B4B0; font-size: 13px; }
+.confirm-strip p { margin: 0; line-height: 1.45; }
+.confirm-strip div { display: flex; gap: 8px; }
+
+/* Manual form and footer */
+.course-form { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.course-body .off-catalogue { gap: 14px; padding-top: 18px; }
+/* The panel is 480 px wide whatever the window, so keep the hours in three columns (the
+   narrow-window rule in index.css would drop them to two). */
+.course-body .off-catalogue .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.course-body .off-catalogue .form-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.off-catalogue .field > label { font-weight: 500; }
+.off-catalogue p { margin: 0; }
+.off-catalogue .select { width: 100%; height: 36px; font-size: 14px; font-weight: 400; padding-left: 8px; }
+.off-catalogue .input { font-size: 14px; }
+.panel-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 24px; border-top: 1px solid var(--line); background: var(--surface); }
+
+/* Add mode */
+.lookup { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; }
+.lookup .hint, .lookup .error { margin: 0; }
+.lookup-row { display: flex; gap: 8px; }
+.lookup-row .input { flex: 1; min-width: 0; }
+.lookup-exists { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); font-size: 13px; }
+.course-preview { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.course-preview .hint { margin: 0; }
+.preview-title { font-size: 20px; font-weight: 600; line-height: 1.25; }
+.preview-rows { margin-top: 6px; }

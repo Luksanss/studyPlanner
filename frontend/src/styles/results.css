@@ -1,0 +1,51 @@
+/* Výsledky a historie (components/ResultsView.tsx). Values follow the design's History board. */
+
+.results-page { gap: 28px; }
+.results-page .page-sub strong { color: var(--text); font-weight: 600; }
+
+/* ---- Search, filters and the note ---- */
+.results-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.results-tools .search { flex: 0 1 320px; min-width: 200px; height: 34px; }
+.results-tools .segmented { flex-wrap: wrap; max-width: 100%; }
+.results-tools .segmented button { height: 30px; padding: 0 12px; font-size: 13px; }
+.results-tools .segmented button[aria-pressed='true'] { font-weight: 600; }
+.results-tools .segmented .mono { color: var(--muted); }
+.results-note { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+/* ---- One section per semester ---- */
+.results-semester { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.results-semester-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.results-semester-head .mono { font-size: 12px; color: var(--muted); }
+.results-semester-sum { margin-left: auto; display: inline-flex; align-items: baseline; gap: 12px; font-size: 13px; }
+.results-semester-sum strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---- Table (on top of table.t) ---- */
+table.results-table { min-width: 980px; }
+table.results-table thead th { border-bottom-color: var(--line); }
+table.results-table tbody td,
+table.results-table tbody th { padding: 9px 12px; font-variant-numeric: tabular-nums; vertical-align: middle; }
+table.results-table tbody th { text-align: left; font-size: 13.5px; font-weight: 500; color: var(--text); background: none; white-space: normal; border-bottom: 1px solid var(--divider); }
+table.results-table tbody tr:last-child th { border-bottom: 0; }
+table.results-table tbody tr.clickable:hover th { background: var(--hover); }
+table.results-table tbody tr:focus-visible { outline-offset: -2px; }
+table.results-table .results-code { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+table.results-table .results-code,
+table.results-table .results-nowrap { white-space: nowrap; }
+table.results-table .results-credits { font-weight: 500; }
+/* Block-level, so the chip does not sit on a text line and make the row taller. */
+table.results-table td > .role,
+table.results-table td > .status { display: flex; width: fit-content; }
+table.results-table .results-mark { font-family: var(--mono); font-weight: 500; }
+table.results-table .results-grade { font-family: var(--mono); font-weight: 600; }
+table.results-table .status { gap: 6px; }
+.results-dot { width: 6px; height: 6px; border-radius: 3px; background: currentColor; flex: none; }
+
+/* ---- Empty states ---- */
+.results-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 13px; color: var(--muted); }
+.results-empty p { margin: 0; }
+
+@media (max-width: 760px) {
+  .results-note { margin-left: 0; }
+  /* Keeps the four segments on one line at 390 px with two-digit counts. */
+  .results-tools .segmented button { gap: 5px; padding: 0 8px; font-size: 12.5px; }
+}

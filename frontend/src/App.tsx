@@ -1,46 +1,341 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { GraduationCap, LayoutDashboard, CalendarRange, BookOpen, ArrowDownToLine, Settings2, Check, AlertTriangle, Undo2, Download } from 'lucide-react'
-import { activePlan, earnedCredits, plannedCredits, repeatingCodes, completedCodes, moveWarnings, validateState, type Course, type StudyState } from './lib/model'
-import { exportStudy, loadStudy, saveStudy, STORAGE_KEY } from './lib/storage'
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type FormEvent } from 'react'
+import { Undo2, X } from 'lucide-react'
+import { activePlan, completedCodes, earnedCredits, moveWarnings, plannedCredits, repeatingCodes, validateState, type Course, type StudyState } from './lib/model'
+import { loadStudy, saveStudy, STORAGE_KEY } from './lib/storage'
 import { initialState } from './lib/catalogue'
-import Dashboard from './components/Dashboard'
-import History from './components/History'
-import PlanBoard from './components/PlanBoard'
-import ImportDialog from './components/ImportDialog'
-import CourseDialog from './components/CourseDialog'
-import SettingsDialog from './components/SettingsDialog'
-import { catalogueIsStale, describeChanges, fetchCatalogueUpdate, syncCatalogue } from './lib/sources'
-import { clearFeedUrls, saveFeedUrls } from './lib/feeds'
-import Modal from './components/Modal'
-import ActionMenu from './components/ActionMenu'
+import { catalogueIsStale, describeChanges, fetchCatalogueUpdate, lookupCourse, syncCatalogue } from './lib/sources'
+import { clearFeedUrls, saveFeedUrls, type FeedUrls } from './lib/feeds'
+import type { IssueAction } from './lib/insights'
+import Header, { type View } from './components/Header'
+import Overview from './components/Overview'
 import Onboarding from './components/Onboarding'
-type View='overview'|'plan'|'history'
-const nav=[{id:'overview' as const,label:'Přehled studia',Icon:LayoutDashboard},{id:'plan' as const,label:'Plán semestrů',Icon:CalendarRange},{id:'history' as const,label:'Výsledky a historie',Icon:BookOpen}]
-export default function App(){const [loaded]=useState(loadStudy),[state,setState]=useState(loaded.state),[view,setView]=useState<View>('overview'),[modal,setModal]=useState<'import'|'course'|'settings'|'copy'|null>(null),[course,setCourse]=useState<string|null>(null),[error,setError]=useState(loaded.error),[toast,setToast]=useState(''),[undo,setUndo]=useState<StudyState|null>(null),[pending,setPending]=useState<{code:string;target:string|null;warnings:string[]}|null>(null),[copyName,setCopyName]=useState(''),[feedVersion,setFeedVersion]=useState(0);const diskSnapshot=useRef(loaded.raw);const recoveryRequired=useRef(Boolean(loaded.error));const stateRef=useRef(state);stateRef.current=state
- const selected=nav.find(n=>n.id===view)!
- function commit(next:StudyState,message:string,recover=false){try{if(recoveryRequired.current&&!recover)throw new Error('Nejprve obnov data přes Import.');const disk=localStorage.getItem(STORAGE_KEY);if(!recover&&disk!==diskSnapshot.current)throw new Error('Data byla změněna v jiné kartě. Obnov stránku před další úpravou.');next={...next,updatedAt:new Date().toISOString()};validateState(next);saveStudy(next);diskSnapshot.current=localStorage.getItem(STORAGE_KEY);recoveryRequired.current=false;setUndo(stateRef.current);setState(next);setToast(message);setError('');return true}catch(e){setError(e instanceof Error?`Změna nebyla uložena: ${e.message}`:'Změnu se nepodařilo uložit. Stáhni zálohu a zkus to znovu.');return false}}
- // Course data comes from Bílá kniha through /api (lib/sources.ts). It refreshes on its own once a day;
- // only catalogue fields change, and the change can be undone like any other.
- const syncing=useRef(false)
- async function syncCatalogueNow(manual:boolean):Promise<string>{if(syncing.current)return 'Aktualizace už běží.';syncing.current=true;try{const update=await fetchCatalogueUpdate(stateRef.current,manual);const {state:next,changes}=syncCatalogue(stateRef.current,update.plan,update.extra,{generatedAt:update.generatedAt,syncedAt:new Date().toISOString()});const message=changes.length?`Předměty aktualizovány z Bílé knihy: ${describeChanges(changes)}.`:'Předměty odpovídají Bílé knize.';if(!commit(next,changes.length||manual?message:''))throw new Error('Aktualizaci se nepodařilo uložit.');return message}finally{syncing.current=false}}
- const hasStudy=state.enrollments.length>0
- useEffect(()=>{if(!hasStudy||recoveryRequired.current||!catalogueIsStale(stateRef.current))return;syncCatalogueNow(false).catch(e=>console.warn('Catalogue sync skipped:',e))},[hasStudy])
- useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),6000);return()=>clearTimeout(t)},[toast])
- useEffect(()=>{const listener=(event:StorageEvent)=>{if(event.key===STORAGE_KEY){setError('Data se změnila v jiné kartě. Obnov stránku před dalšími úpravami, aby se plány nepřepsaly.')}};window.addEventListener('storage',listener);return()=>window.removeEventListener('storage',listener)},[])
- useEffect(()=>{const context=(document as Document & {modelContext?:{registerTool:(tool:Record<string,unknown>,options:{signal:AbortSignal})=>void|Promise<void>}}).modelContext;if(!context?.registerTool)return;const lifecycle=new AbortController();const register=(tool:Record<string,unknown>)=>{try{void Promise.resolve(context.registerTool(tool,{signal:lifecycle.signal})).catch(()=>{})}catch{/* Standard not available in every browser. */}};register({name:'get_study_overview',title:'Přehled studia',description:'Read credit progress, repeated courses and current planned semester totals from this browser.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:{readOnlyHint:true,untrustedContentHint:true},execute:(input:unknown)=>{if(!input||typeof input!=='object'||Object.keys(input).length)throw new Error('Expected an empty object.');const s=stateRef.current;return {earnedCredits:earnedCredits(s),targetCredits:s.settings.targetCredits,plannedCredits:plannedCredits(s),repeatingCourses:[...repeatingCodes(s)],plan:activePlan(s).name}}});register({name:'open_course_detail',title:'Otevřít detail předmětu',description:'Open a course detail panel for an existing course code. Does not change results or the plan.',inputSchema:{type:'object',properties:{code:{type:'string'}},required:['code'],additionalProperties:false},annotations:{readOnlyHint:false,untrustedContentHint:true},execute:(input:unknown)=>{const p=input as {code?:string};if(!p||typeof p.code!=='string'||Object.keys(p).length!==1||!stateRef.current.courses.some(c=>c.code===p.code))throw new Error('Předmět nebyl nalezen.');setCourse(p.code);setModal('course');return {status:'detail_opened',code:p.code}}});return()=>lifecycle.abort()},[])
- function openCourse(code:string){setCourse(code);setModal('course')}
- function applyMove(code:string,target:string|null){const current=stateRef.current;if(completedCodes(current).has(code))return;commit({...current,plans:current.plans.map(p=>p.id===current.activePlanId?{...p,placements:{...p.placements,[code]:target}}:p)},target?'Předmět přesunut.':'Předmět vrácen mezi nezařazené.');setPending(null)}
- function move(code:string,target:string|null){if(completedCodes(state).has(code))return;const warnings=moveWarnings(state,code,target);if(warnings.length){setModal(null);setPending({code,target,warnings})}else applyMove(code,target)}
- function saveCourse(c:Course){const existing=state.courses.some(v=>v.code===c.code);if(commit({...state,courses:existing?state.courses.map(v=>v.code===c.code?c:v):[...state.courses,c]},'Předmět uložen.'))setModal(null)}
- function copy(e:FormEvent){e.preventDefault();const id=crypto.randomUUID();if(commit({...state,plans:[...state.plans,{id,name:copyName.trim(),placements:{...activePlan(state).placements}}],activePlanId:id},'Nová varianta vytvořena.'))setModal(null)}
- function resetStudy(){
-  if(!recoveryRequired.current&&localStorage.getItem(STORAGE_KEY)!==diskSnapshot.current)throw new Error('Data se změnila v jiné kartě. Obnov stránku a zkus reset znovu.');
-  const fresh=initialState();
-  try{localStorage.removeItem(STORAGE_KEY);clearFeedUrls();setFeedVersion(v=>v+1)}catch{throw new Error('Data se nepodařilo smazat. Zkontroluj, zda prohlížeč povoluje ukládání, a zkus to znovu.')}
-  diskSnapshot.current=null;recoveryRequired.current=false;stateRef.current=fresh;
-  setState(fresh);setUndo(null);setToast('');setError('');setPending(null);setCourse(null);setCopyName('');setModal(null);setView('overview');
- }
- function undoAction(){if(!undo)return;try{if(localStorage.getItem(STORAGE_KEY)!==diskSnapshot.current)throw new Error('Data se změnila v jiné kartě.');saveStudy(undo);diskSnapshot.current=localStorage.getItem(STORAGE_KEY);setState(undo);setUndo(null);setToast('Poslední změna vrácena.')}catch{setError('Změnu se nepodařilo vrátit.')}}
- if(!state.enrollments.length&&!recoveryRequired.current)return <Onboarding state={state} error={error} onName={name=>commit({...state,settings:{...state.settings,name}},'')} onComplete={imported=>{if(commit(imported,'Studijní data importována.')){setUndo(null);setModal(null);setView('overview')}}}/>
- return <div className="app-shell"><aside className="sidebar"><button className="brand" onClick={()=>setView('overview')}><span className="brand-icon"><GraduationCap size={24}/></span><span>Semester<span className="brand-sub">STUDIJNÍ PLÁNOVAČ</span></span></button><div className="nav-caption">MOJE STUDIUM</div><nav>{nav.map(({id,label,Icon})=><button className={`nav-item ${view===id?'active':''}`} key={id} onClick={()=>setView(id)} aria-current={view===id?'page':undefined}><Icon size={19}/>{label}</button>)}</nav><div className="sidebar-bottom"><div className="programme-small"><span className="programme-school">ČVUT · FEL</span><strong>Lékařská elektronika a bioinformatika</strong><div className="programme-meta"><span>Bakalář</span><span>2024–2028</span></div></div><button className="nav-item" onClick={()=>setModal('settings')}><Settings2 size={18}/>Nastavení studia</button><div className="profile"><span className="avatar">{state.settings.name[0]?.toUpperCase()||'S'}</span><div className="profile-info"><span className="profile-name" title={state.settings.name}>{state.settings.name}</span><small><span className="status-dot"/>Uloženo v prohlížeči</small></div></div></div></aside><main className="workspace"><header className="toolbar"><span>Moje studium <span className="crumb">/ {selected.label}</span></span><div className="toolbar-actions"><ActionMenu label="Další akce"><button onClick={()=>setModal('import')}><ArrowDownToLine size={16}/>Import z KOSu</button><button onClick={()=>exportStudy(state)}><Download size={16}/>Stáhnout zálohu</button><button onClick={()=>setModal('settings')}><Settings2 size={16}/>Nastavení studia</button></ActionMenu></div></header><div className="page"><div className="page-heading"><h1>{selected.label}</h1></div>{error&&<div className="error-message" role="alert"><AlertTriangle size={18}/><span>{error}</span><button onClick={()=>exportStudy(state)} className="button">Zálohovat</button></div>}{view==='overview'&&<Dashboard state={state} onPlan={()=>setView('plan')} onCourse={openCourse} onImport={()=>setModal('import')} feedVersion={feedVersion}/>} {view==='history'&&<History state={state} onCourse={openCourse}/>} {view==='plan'&&<PlanBoard state={state} onMove={move} onCourse={openCourse} onAdd={()=>{setCourse(null);setModal('course')}} onCopy={()=>{setCopyName(`${activePlan(state).name} – varianta`);setModal('copy')}} onSwitch={id=>commit({...state,activePlanId:id},'Varianta přepnuta.')}/>}</div></main>{toast&&<div className="toast" role="status"><Check size={17}/><span>{toast}</span>{undo&&<button onClick={undoAction}><Undo2 size={14}/>Zpět</button>}</div>}{modal==='import'&&<ImportDialog state={state} onClose={()=>setModal(null)} onApply={s=>{if(commit(s,'Studijní data importována.',recoveryRequired.current)){setModal(null)}}}/>} {modal==='course'&&<CourseDialog key={course||'new'} state={state} code={course} onClose={()=>setModal(null)} onSave={saveCourse} onMove={move}/>} {modal==='settings'&&<SettingsDialog state={state} onReset={resetStudy} onSyncCatalogue={()=>syncCatalogueNow(true)} onSaveFeeds={urls=>{saveFeedUrls(urls);setFeedVersion(v=>v+1)}} onClose={()=>setModal(null)} onSave={settings=>{if(commit({...state,settings},'Nastavení uloženo.'))setModal(null)}}/>}{modal==='copy'&&<Modal title="Přidat plán" onClose={()=>setModal(null)}><form onSubmit={copy}><div className="modal-body"><p>Vytvoří se kopie aktuálního rozložení. Výsledky studia jsou společné pro všechny varianty.</p><div className="field"><label htmlFor="copy-name">Název plánu</label><input id="copy-name" value={copyName} required maxLength={60} onChange={e=>setCopyName(e.target.value)}/></div></div><div className="modal-actions"><button type="button" className="button" onClick={()=>setModal(null)}>Zrušit</button><button className="button primary">Přidat plán</button></div></form></Modal>}{pending&&<Modal title="Přesun vyžaduje pozornost" onClose={()=>setPending(null)}><div className="modal-body"><div className="warning-icon"><AlertTriangle size={27}/></div>{pending.warnings.map(w=><p className="move-warning" key={w}>{w}</p>)}<p className="small">Plán si můžeš upravit i tak. Skutečné podmínky zápisu ověř v KOSu.</p></div><div className="modal-actions"><button className="button" onClick={()=>setPending(null)}>Zrušit přesun</button><button className="button primary" onClick={()=>applyMove(pending.code,pending.target)}>Přesto přesunout</button></div></Modal>}</div>
+import ImportDialog from './components/ImportDialog'
+import Modal from './components/Modal'
+import { useFeeds } from './components/useFeeds'
+import PlanView from './components/PlanView'
+import ResultsView from './components/ResultsView'
+import SettingsView from './components/SettingsView'
+
+const ADVISOR_KEY = 'semester-v2-advisor'
+
+// The two heavier pieces load on demand: the course panel, and the advisor (chat + rules).
+const CoursePanel = lazy(() => import('./components/CoursePanel'))
+const advisorModule = import.meta.glob('./components/AdvisorView.tsx')['./components/AdvisorView.tsx'] as (() => Promise<{ default: ComponentType<{ state: StudyState; onAddToPlan: (code: string, semester: string) => Promise<void> }> }>) | undefined
+const AdvisorView = advisorModule ? lazy(advisorModule) : null
+
+type Panel = { kind: 'course'; code: string } | { kind: 'add' } | null
+type Dialog = { kind: 'import'; mode: 'pdf' | 'backup' } | { kind: 'variant' } | { kind: 'move'; code: string; target: string | null; warnings: string[] } | null
+
+export default function App() {
+  const [loaded] = useState(loadStudy)
+  const [state, setState] = useState(loaded.state)
+  const [view, setView] = useState<View>('overview')
+  const [panel, setPanel] = useState<Panel>(null)
+  const [dialog, setDialog] = useState<Dialog>(null)
+  // Set only by an issue action ("Vybrat předmět"); cleared on ordinary navigation.
+  const [poolFilter, setPoolFilter] = useState<'PV' | 'repeat' | 'all' | undefined>(undefined)
+  const [error, setError] = useState(loaded.error)
+  const [toast, setToast] = useState('')
+  const [undo, setUndo] = useState<StudyState | null>(null)
+  const [variantName, setVariantName] = useState('')
+  const [feedVersion, setFeedVersion] = useState(0)
+  const feeds = useFeeds(feedVersion)
+  const diskSnapshot = useRef(loaded.raw)
+  const recoveryRequired = useRef(Boolean(loaded.error))
+  const stateRef = useRef(state)
+  stateRef.current = state
+
+  /** The single write path: validates, refuses to overwrite another tab's newer data, keeps one undo step. */
+  function commit(next: StudyState, message: string, recover = false): boolean {
+    try {
+      if (recoveryRequired.current && !recover) throw new Error('Nejprve obnov data ze zálohy nebo nahraj výpis.')
+      if (!recover && localStorage.getItem(STORAGE_KEY) !== diskSnapshot.current) throw new Error('Data byla změněna v jiné kartě. Obnov stránku před další úpravou.')
+      next = { ...next, updatedAt: new Date().toISOString() }
+      validateState(next)
+      saveStudy(next)
+      diskSnapshot.current = localStorage.getItem(STORAGE_KEY)
+      recoveryRequired.current = false
+      setUndo(stateRef.current)
+      stateRef.current = next
+      setState(next)
+      setToast(message)
+      setError('')
+      return true
+    } catch (e) {
+      setError(e instanceof Error ? `Změna nebyla uložena: ${e.message}` : 'Změnu se nepodařilo uložit. Stáhni zálohu a zkus to znovu.')
+      return false
+    }
+  }
+
+  function undoLast() {
+    if (!undo) return
+    try {
+      if (localStorage.getItem(STORAGE_KEY) !== diskSnapshot.current) throw new Error('Data se změnila v jiné kartě.')
+      saveStudy(undo)
+      diskSnapshot.current = localStorage.getItem(STORAGE_KEY)
+      stateRef.current = undo
+      setState(undo)
+      setUndo(null)
+      setToast('Poslední změna vrácena.')
+    } catch {
+      setError('Změnu se nepodařilo vrátit.')
+    }
+  }
+
+  // Course data comes from Bílá kniha through /api (lib/sources.ts). It refreshes on its own once a day;
+  // only catalogue fields change, and the change can be undone like any other.
+  const syncing = useRef(false)
+  async function syncCatalogueNow(manual: boolean): Promise<string> {
+    if (syncing.current) return 'Aktualizace už běží.'
+    syncing.current = true
+    try {
+      const update = await fetchCatalogueUpdate(stateRef.current, manual)
+      const { state: next, changes } = syncCatalogue(stateRef.current, update.plan, update.extra, { generatedAt: update.generatedAt, syncedAt: new Date().toISOString() })
+      const message = changes.length ? `Předměty aktualizovány z Bílé knihy: ${describeChanges(changes)}.` : 'Předměty odpovídají Bílé knize.'
+      if (!commit(next, changes.length || manual ? message : '')) throw new Error('Aktualizaci se nepodařilo uložit.')
+      return message
+    } finally {
+      syncing.current = false
+    }
+  }
+
+  const hasStudy = state.enrollments.length > 0
+  useEffect(() => {
+    if (!hasStudy || recoveryRequired.current || !catalogueIsStale(stateRef.current)) return
+    syncCatalogueNow(false).catch(e => console.warn('Catalogue sync skipped:', e))
+  }, [hasStudy]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(''), 6000)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  useEffect(() => {
+    const listener = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) setError('Data se změnila v jiné kartě. Obnov stránku před dalšími úpravami, aby se plány nepřepsaly.')
+    }
+    window.addEventListener('storage', listener)
+    return () => window.removeEventListener('storage', listener)
+  }, [])
+
+  // WebMCP tools for browser agents, where the standard exists. Read-only except opening a detail.
+  useEffect(() => {
+    const context = (document as Document & { modelContext?: { registerTool: (tool: Record<string, unknown>, options: { signal: AbortSignal }) => void | Promise<void> } }).modelContext
+    if (!context?.registerTool) return
+    const lifecycle = new AbortController()
+    const register = (tool: Record<string, unknown>) => {
+      try { void Promise.resolve(context.registerTool(tool, { signal: lifecycle.signal })).catch(() => {}) } catch { /* not available in every browser */ }
+    }
+    register({
+      name: 'get_study_overview', title: 'Přehled studia',
+      description: 'Read credit progress, repeated courses and current planned semester totals from this browser.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      annotations: { readOnlyHint: true, untrustedContentHint: true },
+      execute: (input: unknown) => {
+        if (!input || typeof input !== 'object' || Object.keys(input).length) throw new Error('Nástroj nepřijímá parametry.')
+        const s = stateRef.current
+        return { earnedCredits: earnedCredits(s), targetCredits: s.settings.targetCredits, plannedCredits: plannedCredits(s), repeatingCourses: [...repeatingCodes(s)], plan: activePlan(s).name }
+      },
+    })
+    register({
+      name: 'open_course_detail', title: 'Otevřít detail předmětu',
+      description: 'Open a course detail panel for an existing course code. Does not change results or the plan.',
+      inputSchema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'], additionalProperties: false },
+      annotations: { readOnlyHint: false, untrustedContentHint: true },
+      execute: (input: unknown) => {
+        const p = input as { code?: string }
+        if (!p || typeof p.code !== 'string' || Object.keys(p).length !== 1 || !stateRef.current.courses.some(c => c.code === p.code)) throw new Error('Předmět nebyl nalezen.')
+        setPanel({ kind: 'course', code: p.code })
+        return { status: 'detail_opened', code: p.code }
+      },
+    })
+    return () => lifecycle.abort()
+  }, [])
+
+  // ---- Plan and course actions ----
+
+  function applyMove(code: string, target: string | null) {
+    const current = stateRef.current
+    if (completedCodes(current).has(code)) return
+    commit({ ...current, plans: current.plans.map(p => (p.id === current.activePlanId ? { ...p, placements: { ...p.placements, [code]: target } } : p)) }, target ? 'Předmět přesunut.' : 'Předmět vrácen do zásobníku.')
+    setDialog(null)
+  }
+
+  function move(code: string, target: string | null) {
+    const current = stateRef.current
+    if (completedCodes(current).has(code)) return
+    const warnings = moveWarnings(current, code, target)
+    if (warnings.length) setDialog({ kind: 'move', code, target, warnings })
+    else applyMove(code, target)
+  }
+
+  function saveCourse(course: Course): boolean {
+    const current = stateRef.current
+    const exists = current.courses.some(c => c.code === course.code)
+    return commit({ ...current, courses: exists ? current.courses.map(c => (c.code === course.code ? course : c)) : [...current.courses, course] }, exists ? 'Předmět uložen.' : 'Předmět přidán do zásobníku.')
+  }
+
+  function removeCourse(code: string) {
+    const current = stateRef.current
+    if (current.enrollments.some(e => e.code === code)) {
+      setError('Předmět s výsledky z KOSu odebrat nejde.')
+      return
+    }
+    const plans = current.plans.map(p => {
+      const placements = { ...p.placements }
+      delete placements[code]
+      return { ...p, placements }
+    })
+    if (commit({ ...current, courses: current.courses.filter(c => c.code !== code), plans }, 'Předmět odebrán.')) setPanel(null)
+  }
+
+  async function addFromCatalogue(code: string) {
+    if (stateRef.current.courses.some(c => c.code === code)) {
+      setPanel({ kind: 'course', code })
+      return
+    }
+    const { course } = await lookupCourse(code)
+    if (saveCourse(course)) setToast(`${course.name} je v zásobníku.`)
+  }
+
+  async function addToPlan(code: string, semester: string) {
+    if (!stateRef.current.courses.some(c => c.code === code)) {
+      const { course } = await lookupCourse(code)
+      if (!saveCourse(course)) return
+    }
+    move(code, semester)
+  }
+
+  function createVariant(e: FormEvent) {
+    e.preventDefault()
+    const current = stateRef.current
+    const id = crypto.randomUUID()
+    if (commit({ ...current, plans: [...current.plans, { id, name: variantName.trim(), placements: { ...activePlan(current).placements } }], activePlanId: id }, 'Nová varianta vytvořena.')) setDialog(null)
+  }
+
+  function issueAction(action: IssueAction) {
+    if (action.to === 'course') setPanel({ kind: 'course', code: action.code })
+    else if (action.to === 'settings') setView('settings')
+    else {
+      if (action.to === 'pool') setPoolFilter(action.role === 'PV' ? 'PV' : 'all')
+      setView('plan')
+    }
+  }
+
+  function saveFeeds(urls: FeedUrls) {
+    saveFeedUrls(urls)
+    setFeedVersion(v => v + 1)
+  }
+
+  function resetStudy() {
+    if (!recoveryRequired.current && localStorage.getItem(STORAGE_KEY) !== diskSnapshot.current) throw new Error('Data se změnila v jiné kartě. Obnov stránku a zkus reset znovu.')
+    const fresh = initialState()
+    try {
+      localStorage.removeItem(STORAGE_KEY)
+      localStorage.removeItem(ADVISOR_KEY)
+      clearFeedUrls()
+    } catch {
+      throw new Error('Data se nepodařilo smazat. Zkontroluj, zda prohlížeč povoluje ukládání, a zkus to znovu.')
+    }
+    setFeedVersion(v => v + 1)
+    diskSnapshot.current = null
+    recoveryRequired.current = false
+    stateRef.current = fresh
+    setState(fresh)
+    setUndo(null)
+    setToast('')
+    setError('')
+    setPanel(null)
+    setDialog(null)
+    setView('overview')
+  }
+
+  if (!state.enrollments.length && !recoveryRequired.current) {
+    return <Onboarding
+      state={state}
+      error={error}
+      onName={(name: string) => commit({ ...state, settings: { ...state.settings, name } }, '')}
+      onComplete={(imported: StudyState) => {
+        if (commit(imported, 'Studijní data importována.')) {
+          setUndo(null)
+          setView('overview')
+        }
+      }}
+    />
+  }
+
+  const missingScreen = <main className="page"><p className="muted">Tahle obrazovka se ještě dodělává.</p></main>
+
+  return <>
+    <Header view={view} name={state.settings.name} importedAt={state.official.importedAt} onView={v => { setPoolFilter(undefined); setView(v) }} onImport={() => setDialog({ kind: 'import', mode: 'pdf' })} />
+    {error && <div className="error-bar" role="alert"><span>{error}</span><button type="button" className="icon-btn" aria-label="Zavřít" onClick={() => setError('')}><X size={16} /></button></div>}
+    <Suspense fallback={<main className="page"><span className="spinner" /></main>}>
+      {view === 'overview' && <Overview state={state} feeds={feeds} onAction={issueAction} onCourse={code => setPanel({ kind: 'course', code })} onOpenPlan={() => setView('plan')} onSettings={() => setView('settings')} />}
+      {view === 'plan' && <PlanView
+        state={state}
+        poolFilter={poolFilter}
+        onMove={move}
+        onCourse={(code: string) => setPanel({ kind: 'course', code })}
+        onAdd={() => setPanel({ kind: 'add' })}
+        onAddFromCatalogue={addFromCatalogue}
+        onSwitchPlan={(id: string) => commit({ ...stateRef.current, activePlanId: id }, 'Varianta přepnuta.')}
+        onNewVariant={() => { setVariantName(`${activePlan(state).name} – varianta`); setDialog({ kind: 'variant' }) }}
+        onSettings={() => setView('settings')}
+      />}
+      {view === 'results' && <ResultsView state={state} onImport={() => setDialog({ kind: 'import', mode: 'pdf' })} onCourse={(code: string) => setPanel({ kind: 'course', code })} />}
+      {view === 'advisor' && (AdvisorView ? <AdvisorView state={state} onAddToPlan={addToPlan} /> : missingScreen)}
+      {view === 'settings' && <SettingsView
+        state={state}
+        feeds={feeds}
+        onSaveSettings={(settings: StudyState['settings']) => commit({ ...stateRef.current, settings }, '')}
+        onSaveFeeds={saveFeeds}
+        onSyncCatalogue={() => syncCatalogueNow(true)}
+        onRestore={() => setDialog({ kind: 'import', mode: 'backup' })}
+        onReset={resetStudy}
+      />}
+    </Suspense>
+    {/* A separate boundary, so loading the panel the first time does not blank the page behind it. */}
+    <Suspense fallback={null}>
+      {panel && <CoursePanel
+        key={panel.kind === 'course' ? panel.code : 'add'}
+        state={state}
+        code={panel.kind === 'course' ? panel.code : null}
+        feeds={feeds}
+        onClose={() => setPanel(null)}
+        onSave={saveCourse}
+        onMove={move}
+        onRemove={removeCourse}
+      />}
+    </Suspense>
+
+    {dialog?.kind === 'import' && <ImportDialog
+      state={state}
+      mode={dialog.mode}
+      onClose={() => setDialog(null)}
+      onApply={(next: StudyState, kind?: string) => { if (commit(next, kind === 'backup' ? 'Záloha obnovena.' : kind === 'legacy' ? 'Původní plán načten.' : 'Výpis nahrán.', recoveryRequired.current)) setDialog(null) }}
+    />}
+
+    {dialog?.kind === 'variant' && <Modal label="Nová varianta plánu" onClose={() => setDialog(null)}>
+      <form onSubmit={createVariant}>
+        <div className="dialog-body">
+          <h2>Nová varianta plánu</h2>
+          <p>Zkopíruje aktuální rozložení. Výsledky studia jsou společné všem variantám.</p>
+          <div className="field"><label htmlFor="variant-name">Název</label><input id="variant-name" className="input" required maxLength={60} value={variantName} onChange={e => setVariantName(e.target.value)} autoFocus /></div>
+        </div>
+        <div className="dialog-actions"><button type="button" className="btn" onClick={() => setDialog(null)}>Zrušit</button><button className="btn primary">Vytvořit</button></div>
+      </form>
+    </Modal>}
+
+    {dialog?.kind === 'move' && <Modal label="Přesun vyžaduje pozornost" onClose={() => setDialog(null)}>
+      <div className="dialog-body">
+        <h2>Přesun vyžaduje pozornost</h2>
+        {dialog.warnings.map(w => <p key={w}>{w}</p>)}
+        <p className="hint">Plán si můžeš upravit i tak. O zápisu rozhoduje KOS a studijní oddělení.</p>
+      </div>
+      <div className="dialog-actions"><button type="button" className="btn" onClick={() => setDialog(null)}>Zrušit přesun</button><button type="button" className="btn primary" onClick={() => applyMove(dialog.code, dialog.target)}>Přesto přesunout</button></div>
+    </Modal>}
+
+    {toast && <div className="toast" role="status"><span>{toast}</span>{undo && <button type="button" onClick={undoLast}><Undo2 size={14} />Zpět</button>}</div>}
+  </>
 }

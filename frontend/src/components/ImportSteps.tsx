@@ -1,0 +1,152 @@
+// The parts the first-run onboarding (steps 2 and 3) and the import dialog share: reading a
+// file, the upload area, the privacy line and the preview of what was read.
+
+import { useId, useState, type DragEvent } from 'react'
+import { Info, Upload } from 'lucide-react'
+import type { ImportPreview } from '../lib/imports'
+import { readImport } from '../lib/readFile'
+import {
+  importFileProblem, previewSemesters, previewStats, semesterCreditsText, uncheckedCredits, type ImportMode,
+} from '../lib/settings'
+import { fmt2 } from './ui'
+import '../styles/settings.css'
+
+export const KOS_STEPS = 'V KOSu otevři Studijní výsledky → Tisk studijních výsledků → Česky a stažené PDF nahraj sem.'
+
+/** Reads one file into a preview. Nothing is saved until the caller merges the preview. */
+export function useImportReader(mode: ImportMode) {
+  const [preview, setPreview] = useState<ImportPreview | null>(null)
+  const [fileName, setFileName] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function read(file: File) {
+    const problem = importFileProblem(file.name, mode)
+    if (problem) {
+      setError(problem)
+      return
+    }
+    setBusy(true)
+    setError('')
+    setPreview(null)
+    try {
+      setPreview(await readImport(file))
+      setFileName(file.name)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Soubor se mi nepodařilo přečíst.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function reset() {
+    setPreview(null)
+    setFileName('')
+    setError('')
+  }
+
+  return { preview, fileName, error, busy, read, reset, setError }
+}
+
+export function UploadArea({ mode, busy, onFile }: {
+  mode: ImportMode
+  busy: boolean
+  onFile: (file: File) => void
+}) {
+  const [over, setOver] = useState(false)
+  const id = useId()
+
+  function drop(e: DragEvent<HTMLLabelElement>) {
+    e.preventDefault()
+    setOver(false)
+    const file = e.dataTransfer.files[0]
+    if (file && !busy) onFile(file)
+  }
+
+  return <label
+    htmlFor={id}
+    className={`drop-area upload-area ${over ? 'over' : ''}`}
+    aria-busy={busy}
+    onDragOver={e => { e.preventDefault(); setOver(true) }}
+    onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }}
+    onDrop={drop}
+  >
+    <span className="drop-icon">{busy ? <span className="spinner" /> : <Upload size={18} />}</span>
+    <strong>{busy ? 'Čtu soubor…' : mode === 'pdf' ? 'Přetáhni PDF sem' : 'Přetáhni zálohu (JSON) sem'}</strong>
+    {!busy && <span>nebo <span className="pick">vyber soubor</span></span>}
+    <input
+      id={id}
+      type="file"
+      className="sr-only"
+      accept={mode === 'pdf' ? 'application/pdf,.pdf' : 'application/json,.json'}
+      disabled={busy}
+      onChange={e => {
+        const file = e.target.files?.[0]
+        e.target.value = ''
+        if (file) onFile(file)
+      }}
+    />
+  </label>
+}
+
+export function PrivacyNote({ mode }: { mode: ImportMode }) {
+  return <div className="note-line">
+    <Info size={14} />
+    <span>{mode === 'pdf'
+      ? 'PDF zpracuju jen v tvém prohlížeči. Rodné číslo ani jiné osobní údaje z něj neukládám.'
+      : 'Zálohu čtu jen v tvém prohlížeči a nikam ji neposílám.'}</span>
+  </div>
+}
+
+/** "vysledky.pdf · Lékařská elektronika a bioinformatika, Bc." under the preview heading. */
+export function PreviewSource({ preview, fileName }: { preview: ImportPreview; fileName: string }) {
+  const detail = preview.backup
+    ? `záloha z ${new Date(preview.backup.updatedAt).toLocaleDateString('cs-CZ')} · ${preview.backup.settings.name}`
+    : preview.kind === 'legacy'
+      ? 'plán z původního Semester Planneru'
+      : 'Lékařská elektronika a bioinformatika, Bc.'
+  return <><span className="mono preview-file">{fileName}</span> · {detail}</>
+}
+
+/** The numbers and the per-semester table of what was read. */
+export function PreviewBody({ preview }: { preview: ImportPreview }) {
+  if (preview.kind === 'legacy') {
+    const placed = Object.values(preview.placements ?? {}).filter(Boolean).length
+    return <div className="import-preview">
+      <dl className="preview-stats">
+        <div><dt>Předměty</dt><dd>{preview.courses.length}</dd></div>
+        <div><dt>Zařazené</dt><dd>{placed}</dd></div>
+      </dl>
+    </div>
+  }
+
+  const stats = previewStats(preview)
+  const rows = previewSemesters(preview)
+  return <div className="import-preview">
+    <dl className="preview-stats">
+      <div><dt>Kredity</dt><dd>{stats.credits}</dd></div>
+      <div><dt>Zápisy</dt><dd>{stats.enrollments}</dd></div>
+      <div><dt>Vážený průměr</dt><dd>{fmt2(stats.weightedAverage)}</dd></div>
+      <div><dt>Průměr</dt><dd>{fmt2(stats.average)}</dd></div>
+    </dl>
+    {rows.length ? <div className="table-wrap">
+      <table className="t preview-semesters">
+        <thead>
+          <tr>
+            <th scope="col">Semestr</th>
+            <th scope="col" className="r">Předměty</th>
+            <th scope="col" className="r">Kredity</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(row => <tr key={row.id}>
+            <th scope="row">{row.label}</th>
+            <td className="r num">{row.courses}</td>
+            <td className="r num">{semesterCreditsText(row)}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div> : <span className="hint">Nejsou tu žádné studijní výsledky.</span>}
+    {uncheckedCredits(preview) && <span className="hint">Výpis nemá souhrn kreditů, takže ho nemám s čím porovnat. Zkontroluj součty sám.</span>}
+  </div>
+}

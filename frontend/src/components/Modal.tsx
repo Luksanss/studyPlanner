@@ -1,3 +1,36 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { X } from 'lucide-react'
-export default function Modal({title,onClose,children,wide=false,sheet=false}:{title:string;onClose:()=>void;children:ReactNode;wide?:boolean;sheet?:boolean}){const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{const d=ref.current;if(d&&!d.open)d.showModal();const prior=document.body.style.overflow;document.body.style.overflow='hidden';return()=>{document.body.style.overflow=prior;d?.close()}},[]);return <dialog ref={ref} className={`modal ${wide?'wide':''} ${sheet?'sheet':''}`} onCancel={e=>{e.preventDefault();onClose()}} onClick={e=>{if(e.target===ref.current){const r=ref.current.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)onClose()}}} aria-labelledby="modal-title"><div className="modal-heading"><h2 id="modal-title">{title}</h2><button className="icon-button" aria-label="Zavřít" onClick={onClose}><X size={20}/></button></div>{children}</dialog>}
+
+/**
+ * Native <dialog>: a centred dialog, or a side panel docked to the right (course detail).
+ * Escape and a click on the backdrop close it; focus is trapped by the browser.
+ */
+export default function Modal({ label, onClose, children, variant = 'dialog', wide = false }: {
+  label: string
+  onClose: () => void
+  children: ReactNode
+  variant?: 'dialog' | 'panel'
+  wide?: boolean
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (dialog && !dialog.open) dialog.showModal()
+    const prior = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prior
+      dialog?.close()
+    }
+  }, [])
+  return <dialog
+    ref={ref}
+    aria-label={label}
+    className={variant === 'panel' ? 'panel' : `dialog ${wide ? 'wide' : ''}`}
+    onCancel={e => { e.preventDefault(); onClose() }}
+    onClick={e => {
+      if (e.target !== ref.current) return
+      const r = ref.current.getBoundingClientRect()
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose()
+    }}
+  >{children}</dialog>
+}

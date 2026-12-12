@@ -1,0 +1,84 @@
+/* Settings page, first-run onboarding and the import dialog. Refinements on top of the design
+   system in index.css, scoped to these screens; values from the Settings, Onboarding 1–3 and
+   States boards of the Claude Design redesign.
+   This file can load before index.css (App imports these components before main.tsx imports
+   index.css), so every override here is more specific than the rule it refines. */
+
+/* ---- Settings ---- */
+.settings-view .page-sub { margin: 4px 0 4px; }
+.settings-view .settings-section { padding: 28px 0; gap: 16px; }
+.settings-view .settings-section > h2 + p { margin-top: -14px; font-size: 13px; }
+.settings-view .field .error,
+.settings-view .feed-field .error { margin: 0; font-size: 12px; line-height: 1.45; }
+.settings-view .unit-input.invalid { border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
+.unit-input input { font-variant-numeric: tabular-nums; }
+
+.check-card .check-card-text { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; color: var(--text); }
+.check-card .check-card-text strong { font-weight: 500; font-size: 14px; }
+.check-card .check-card-text span { font-size: 13px; }
+
+.settings-view .feed-field { gap: 8px; }
+.feed-field .row { align-items: center; margin: 0; }
+.feed-field .input.mono:not(:focus) { color: var(--muted); }
+.feed-field details summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+.feed-field details summary::-webkit-details-marker { display: none; }
+.feed-field details summary svg { transition: transform 0.15s; }
+.feed-field details[open] summary svg { transform: rotate(180deg); }
+.feed-field details p { line-height: 1.5; }
+.settings-view .feed-state { font-size: 12.5px; }
+
+.settings-view .source-box strong { font-weight: 500; font-size: 14px; }
+.settings-view .source-box span { font-size: 13px; }
+.settings-view .alert.offline { border-color: var(--strong-line); line-height: 1.45; }
+.settings-view .alert.offline strong { display: inline; }
+.settings-view .alert.offline .link-btn { flex: none; }
+
+.settings-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--muted); }
+.settings-view .btn.danger-outline { border-color: #E4B4B0; background: var(--surface); color: var(--red); }
+.settings-view .btn.danger-outline:hover { background: var(--red-soft); color: var(--red); }
+
+.dialog-body .error { color: var(--red); }
+
+/* ---- Onboarding ---- */
+.ob .onboarding-top { display: flex; align-items: center; gap: 10px; padding: 20px 32px; }
+.ob .onboarding-main { width: min(460px, calc(100vw - 48px)); gap: 24px; }
+.ob .onboarding-main.wide { width: min(600px, calc(100vw - 48px)); }
+.ob .steps { gap: 12px; font-size: 12.5px; }
+.ob-dashes { display: flex; gap: 4px; }
+.ob .steps span.dash { width: 28px; height: 3px; border-radius: 2px; }
+.ob-title { display: flex; flex-direction: column; gap: 8px; }
+.ob .onboarding-main h1 { font-size: 28px; }
+.ob-title p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.ob-form { display: flex; flex-direction: column; gap: 16px; }
+.ob-form .input { height: 44px; padding: 0 12px; font-size: 15px; }
+.ob .error { line-height: 1.45; }
+.ob .btn.ob-cta { height: 44px; padding: 0 20px; gap: 8px; font-size: 14px; }
+.ob .onboarding-foot { padding-top: 16px; }
+.ob-back { border: 0; background: none; padding: 0; color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; }
+.ob-back:hover { color: var(--text); }
+.ob-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.ob .note-line { font-size: 13px; }
+.link-btn:disabled { opacity: 0.5; cursor: default; }
+
+/* ---- Upload area and preview (onboarding and import dialog) ---- */
+.drop-area.upload-area { position: relative; justify-content: center; gap: 10px; min-height: 200px; padding: 24px; border: 1.5px dashed var(--strong-line); }
+.drop-area.upload-area.over { border-color: var(--blue); }
+.upload-area:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.upload-area[aria-busy='true'] { cursor: progress; }
+.drop-area.upload-area .drop-icon { width: 40px; height: 40px; border-radius: 20px; margin: 0; background: var(--divider); color: var(--text); }
+.drop-area.upload-area strong { font-size: 15px; font-weight: 600; }
+.drop-area.upload-area .pick { color: var(--blue); font-weight: 500; }
+
+.import-preview { display: flex; flex-direction: column; gap: 16px; }
+.import-preview .preview-stats { margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr)); gap: 16px; padding: 16px; }
+.import-preview .preview-stats dd { font-size: 20px; }
+.preview-file { font-size: 13px; }
+table.t.preview-semesters thead th { padding: 8px 14px; border-bottom-color: var(--line); }
+table.t.preview-semesters thead th:first-child { width: 50%; }
+table.t.preview-semesters thead th:nth-child(2) { width: 20%; }
+table.t.preview-semesters tbody th { padding: 9px 14px; border-bottom: 1px solid var(--divider); background: none; color: var(--text); font-size: 13px; font-weight: 500; text-align: left; }
+table.t.preview-semesters tbody td { padding: 9px 14px; }
+table.t.preview-semesters tbody tr:last-child th { border-bottom: 0; }
+
+.dialog-body.import-dialog { gap: 14px; }
+.import-dialog .drop-area.upload-area { min-height: 168px; }

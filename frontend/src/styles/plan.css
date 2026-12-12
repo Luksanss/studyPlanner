@@ -1,0 +1,49 @@
+/* Plán semestrů (components/PlanView.tsx): additions on top of the design system in index.css.
+   Every rule is scoped to .plan-page, because Vite keeps this file loaded after a visit. */
+
+/* The design uses the full width (no 1280 px cap) so four columns and the side column fit at 1440. */
+.page.plan-page { max-width: none; padding: 24px 32px 48px; gap: 16px; }
+@media (max-width: 760px) {
+  .page.plan-page { padding: 24px 16px 48px; }
+}
+
+.plan-page .plan-legend .link-btn { font-size: inherit; }
+.plan-page .side-head .link-btn { font-size: 12px; }
+
+/* Semester columns: 4, 2 or 1 per row, never 3 + 1 (auto-fit would give that around 1024 and 1300 px). */
+.plan-page .semesters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1000px) {
+  .plan-page .semesters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .plan-page .semesters { grid-template-columns: minmax(0, 1fr); }
+}
+.plan-page .semester-body > .course-card:first-child { border-top: 0; }
+/* Long flags ("nejdřív Anglický jazyk B2 - zkouška") wrap inside the card instead of overflowing. */
+.plan-page .course-card .tag { max-width: 100%; height: auto; min-height: 18px; padding: 1px 6px; white-space: normal; line-height: 16px; }
+.plan-page .course-card .tag > svg { flex: none; }
+.plan-page .week-note.warn-text { color: var(--orange); }
+.plan-page button.dropzone { font: inherit; font-size: 12px; cursor: pointer; }
+.plan-page button.dropzone:hover { border-color: var(--orange-2); }
+
+/* Cards that are not draggable (passed courses in search results) */
+.plan-page [role='button'][draggable='false'] { cursor: pointer; }
+
+/* Pool */
+.plan-page .pool-card { scroll-margin-top: 72px; }
+.plan-page .card.drop-over { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.plan-page .pool-title { font-size: 14px; font-weight: 600; }
+.plan-page .pool-title .count { font-size: 12px; }
+.plan-page .segmented button[aria-pressed='true'] { font-weight: 600; }
+.plan-page .segmented .mono { color: var(--muted); }
+.plan-page .course-card.pool { padding: 9px 14px 9px 8px; }
+.plan-page .course-card.pool .body { gap: 3px; }
+.plan-page .course-card.pool .title { font-size: 13px; }
+.plan-page .pool-section .pool-status { font-weight: 400; }
+.plan-page .pool-hint { margin: 0; padding: 4px 14px 12px; font-size: 12px; color: var(--muted); }
+.plan-page .pool-hint.bad-text { color: var(--red); }
+.plan-page .skeleton span { height: 10px; border-radius: 2px; }
+.plan-page .result-row .code { flex: none; color: var(--muted); }
+.plan-page .result-row .meta { display: inline-flex; align-items: center; gap: 4px; }
+.plan-page .result-row .add { color: var(--blue); font-weight: 500; }
+.plan-page button.result-row:disabled { cursor: default; }
