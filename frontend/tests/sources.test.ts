@@ -103,6 +103,7 @@ test('Catalogue sync updates catalogue fields, keeps user fields and adds only P
   assert.deepEqual(state.courses.map(c => c.code).sort(), ['B0TEST1', 'B0TEST2', 'B0TEST3'], 'the V course is not added')
   const projekt = state.courses.find(c => c.code === 'B0TEST3')!
   assert.deepEqual([projekt.role, projekt.group, projekt.hoursKnown, projekt.range], ['PV', 'electiveCore', false, '4s'])
+  assert.equal(projekt.surveyLink, 'https://anketa.is.cvut.cz/html/anketa/results/semesters//surveys/11/courses/B0TEST3/', 'an empty survey link gets the Anketa results link')
   assert.equal(describeChanges(changes), '1 upraveno, 2 přidáno')
   const filledOnly = structuredClone(s)
   filledOnly.courses[0] = { ...filledOnly.courses[0], name: 'Fyzika', credits: 6, role: 'P', group: 'core', season: 'unknown', hoursKnown: false, lectures: 0 }

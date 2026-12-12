@@ -24,6 +24,14 @@ export function kosLink(code: string) {
   return `https://kos.cvut.cz/course-syllabus/${encodeURIComponent(code)}`
 }
 
+/**
+ * Student evaluation results for a course, in the form Moodle FEL's course pages link to
+ * (survey 11 is FEL's; the empty semester segment opens the latest results). Needs a ČVUT login.
+ */
+export function anketaLink(code: string) {
+  return `https://anketa.is.cvut.cz/html/anketa/results/semesters//surveys/11/courses/${encodeURIComponent(code)}/`
+}
+
 export function planPlacement(plan: SourcePlan | undefined, code: string): { role: Role; group: Group } | null {
   const group = plan?.groups.find(g => g.courseCodes.includes(code))
   if (!group) return null
@@ -57,6 +65,7 @@ export function toCourse(src: SourceCourse, options: { plan?: SourcePlan; existi
     recommendedSemester: plan?.recommendedSemester[src.code],
     offered: src.semesters.length ? src.semesters.slice(0, 6) : undefined,
     kosLink: base.kosLink || kosLink(src.code),
+    surveyLink: base.surveyLink || anketaLink(src.code),
     syncedAt,
   }
 }
