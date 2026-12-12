@@ -1,0 +1,83 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { initialState } from '../src/lib/catalogue.ts'
+import type { Enrollment, StudyState } from '../src/lib/model.ts'
+import { checkRequisites, issues, parseRequisites, progress, semesterLoad, semesterNumber, timeline } from '../src/lib/insights.ts'
+
+function enrollment(code: string, semester: string, grade: string, credits: number, completion = 'Z,ZK', assessment = 'Z'): Enrollment {
+  return { id: `${semester}:${code}`, code, semester, grade, credits, completion, assessment, role: 'P', date: grade ? '30. 1. 2025' : '', teacher: '', source: 'synthetic test' }
+}
+
+function study(): StudyState {
+  const s = initialState()
+  s.enrollments = [
+    enrollment('B0B01LAGA', 'B241', 'B', 7),
+    enrollment('B0B01MA1A', 'B241', '', 6, 'Z,ZK', ''), // no result
+    enrollment('B2B31ZEOA', 'B242', 'F', 5), // failed, passed later
+    enrollment('B2B31ZEOA', 'B252', 'E', 5),
+    enrollment('B0B01STP', 'B252', 'F', 5), // failed, still to repeat
+    enrollment('BAB31GEN', 'B261', '', 3, 'ZK', ''), // current semester
+  ]
+  s.plans[0].placements = { BAB31GEN: 'B261', B0B01STP: 'B262', B4B36ZUI: 'B262', BBAP20: 'B272' }
+  return s
+}
+
+test('Semester numbers count from the 2024 start', () => {
+  assert.deepEqual(['B241', 'B242', 'B261', 'B272'].map(semesterNumber), [1, 2, 5, 8])
+})
+
+test('Timeline: past semesters from history, then the planned four', () => {
+  const t = timeline(study())
+  assert.deepEqual(t.map(x => `${x.number}:${x.kind}`), ['1:past', '2:past', '4:past', '5:current', '6:future', '7:future', '8:future'])
+  const first = t[0]
+  assert.deepEqual([first.earned, first.enrolled, first.noResultCredits], [7, 13, 6])
+  assert.equal(t[1].passedLater, 1, 'ZEOA failed in B242 but passed in B252')
+  assert.equal(t[2].toRepeat, 1, 'STP failed in B252 and is not passed yet')
+  assert.deepEqual([t[3].enrolled, t[3].planned], [3, 3])
+})
+
+test('Progress splits credits into earned, in progress, planned and missing', () => {
+  const p = progress(study())
+  assert.deepEqual([p.earned, p.inProgress, p.planned], [12, 3, 5 + 6 + 20])
+  assert.equal(p.total, 46)
+  assert.equal(p.missing, 180 - 46)
+  assert.equal(p.endsIn, 'Léto 2027/28')
+})
+
+test('Weekly load compares with the limit only when one is set', () => {
+  const s = study()
+  assert.equal(semesterLoad(s, 'B262').limit, null)
+  assert.equal(semesterLoad(s, 'B262').over, 0)
+  s.settings.weekBudget = 20
+  assert.ok(semesterLoad(s, 'B262').over > 0)
+})
+
+test('Enrolment conditions: course, same-semester and group conditions are checked against history and plan', () => {
+  const s = study()
+  const fy2 = s.courses.find(c => c.code === 'B3B02FY2')!
+  fy2.requisites = ['Podmínkou zápisu na předmět B3B02FY2 je, že student získal v některém z předchozích semestrů zápočet z příslušného počtu předmětů ze skupiny B3B02FY1X', 'Předmět je ekvivalentní s A3B02FY2 .']
+  assert.equal(parseRequisites(fy2).length, 1)
+  assert.equal(checkRequisites(s, fy2, 'B271')[0].ok, false, 'Fyzika 1 has no credit and is not planned')
+  s.plans[0].placements.B3B02FY1A = 'B262'
+  assert.equal(checkRequisites(s, fy2, 'B271')[0].status, 'planned')
+  assert.equal(checkRequisites(s, fy2, 'B262')[0].ok, false, 'planned in the same semester is too late for a "previous semesters" condition')
+  const thesis = s.courses.find(c => c.code === 'BBAP20')!
+  thesis.requisites = ['Podmínkou zápisu na předmět BBAP20 je, že student si nejpozději ve stejném semestru zapsal předmět B0B04B2Z']
+  s.plans[0].placements.B0B04B2Z = 'B272'
+  assert.equal(checkRequisites(s, thesis, 'B272')[0].ok, true, 'same semester is allowed here')
+  const laga = s.courses.find(c => c.code === 'B0B01LAGA')!
+  laga.requisites = ['Podmínkou zápisu na předmět B0B01LAGA je, že si student v některém z předchozích semestrů zapsal předmět X']
+  assert.deepEqual(checkRequisites(s, laga), [], 'a passed course has nothing left to check')
+})
+
+test('Issues name the shortfall, group gaps, season clashes, broken conditions and missing data', () => {
+  const s = study()
+  s.courses.find(c => c.code === 'B4B36ZUI')!.season = 'winter'
+  const list = issues(s)
+  const titles = list.map(i => i.title)
+  assert.ok(titles.some(t => /^Plán končí na 46 z 180 kr\./.test(t)))
+  assert.ok(titles.some(t => /Odborné povinně volitelné: chybí 2 předměty/.test(t)))
+  assert.ok(titles.some(t => /Základy umělé inteligence: v létě nebývá vypsán/.test(t)))
+  assert.ok(titles.some(t => /Odhad samostudia chybí u 4 předmětů/.test(t)))
+  assert.ok(list.filter(i => i.kind === 'risk').every(i => i.action.label))
+})
