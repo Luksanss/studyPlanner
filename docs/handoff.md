@@ -218,6 +218,14 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   future, and all variants share the same history.
 - **A new PDF import replaces the history snapshot** rather than appending to it. Plans and
   personal notes are kept.
+- **KOS enrolments go into the plan on import** (`importPlanEffect` in `lib/imports.ts`,
+  user's request, 2026-12-12). Every enrolment without a result in a planning semester
+  (B261–B272), including pre-enrolled future ones, is placed in its semester.
+  - An empty plan (first import) is filled in place.
+  - A plan the user has already shaped is never overwritten. A new variant "Podle KOSu {date}"
+    gets the enrolments and becomes active; the old plans stay as they were.
+  - A transcript that changes nothing adds no variant. The import preview says which case
+    applies.
 - **`weekBudget: 60` is a number ChatGPT invented**, not the user's real capacity. Only "at
   least 20 hours of work a week" is confirmed. Never present 60 as their free time. A change to
   an explicit or "not set" value has been proposed but not ordered. It would touch the model,
