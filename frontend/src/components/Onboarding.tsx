@@ -109,7 +109,7 @@ export default function Onboarding({ state, error, onName, onComplete }: {
           <p><PreviewSource preview={preview} fileName={reader.fileName} /></p>
         </div>
         {error && <div className="alert bad" role="alert">{error}</div>}
-        <PreviewBody preview={preview} />
+        <PreviewBody preview={preview} state={state} />
         {reader.error && <div className="error" role="alert">{reader.error}</div>}
         <div className="ob-actions">
           <button type="button" className="link-btn" onClick={reader.reset}>Nahrát jiný soubor</button>

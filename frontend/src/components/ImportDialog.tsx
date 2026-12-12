@@ -54,7 +54,7 @@ export default function ImportDialog({ state, mode: initialMode = 'pdf', onClose
 
       {preview && <>
         <p><PreviewSource preview={preview} fileName={reader.fileName} /></p>
-        <PreviewBody preview={preview} />
+        <PreviewBody preview={preview} state={state} />
         {preview.kind === 'results' && <span className="hint">
           Teď tu máš {now.credits} kr. a {now.enrollments} {plural(now.enrollments, 'zápis', 'zápisy', 'zápisů')}. Po potvrzení platí nový výpis.
         </span>}

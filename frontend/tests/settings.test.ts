@@ -132,8 +132,10 @@ test('Onboarding result: merged transcript under the typed name, plans kept', ()
   const next = onboardingResult(s, transcript(), '  Testovací student ')
   assert.equal(next.settings.name, 'Testovací student')
   assert.equal(next.enrollments.length, 5)
-  assert.equal(next.plans[0].placements.BBAP20, 'B272')
-  assert.equal(next.plans[0].placements.BAB31GEN, 'B261', 'the running enrollment is placed in the current semester')
+  assert.deepEqual(next.plans[0].placements, { BBAP20: 'B272' }, 'an existing plan is never overwritten')
+  const active = next.plans.find(p => p.id === next.activePlanId)!
+  assert.equal(active.placements.BBAP20, 'B272', 'the new KOS variant carries the plan over')
+  assert.equal(active.placements.BAB31GEN, 'B261', 'the running enrollment is placed in the current semester')
   assert.equal(s.enrollments.length, 0, 'the input state is not touched')
 })
 

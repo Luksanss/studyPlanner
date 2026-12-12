@@ -34,7 +34,44 @@ export function mergeImport(s:StudyState,p:ImportPreview):StudyState {if(p.backu
  if(p.kind==='results')next.enrollments=[]
  for(const e of p.enrollments){const i=next.enrollments.findIndex(x=>x.id===e.id);if(i<0)next.enrollments.push(e);else next.enrollments[i]=e}if(p.official)next.official=p.official
  if(p.placements){const plan=next.plans.find(p=>p.id===next.activePlanId)!;plan.placements={...plan.placements,...p.placements}}
- if(p.kind==='results')for(const plan of next.plans)for(const e of p.enrollments.filter(e=>e.semester==='B261'&&!isPassed(e)))if(!(e.code in plan.placements))plan.placements[e.code]='B261'
+ if(p.kind==='results'){const effect=importPlanEffect(s,p);if(effect.kind==='variant'){const active=next.plans.find(x=>x.id===next.activePlanId)!;const id=crypto.randomUUID();next.plans.push({id,name:effect.name,placements:{...active.placements,...effect.placements}});next.activePlanId=id}else if(effect.kind==='fill'){const active=next.plans.find(x=>x.id===next.activePlanId)!;active.placements={...active.placements,...effect.placements}}}
  if(p.kind==='results'&&p.official?.credits!==null&&p.official?.credits!==undefined&&earnedCredits(next)!==p.official.credits)throw new Error('Výsledný počet kreditů neodpovídá výpisu.')
  next.updatedAt=new Date().toISOString();validateState(next);return next}
 export function previewCredits(p:ImportPreview){if(p.backup)return earnedCredits(p.backup);const map=new Map<string,number>();p.enrollments.filter(isPassed).forEach(e=>map.set(e.code,e.credits));return [...map.values()].reduce((n,c)=>n+c,0)}
+
+/**
+ * Courses KOS already has the student enrolled in for a planning semester (current or
+ * pre-enrolled future), still without a result. The latest enrollment of a code wins.
+ */
+export function kosPlacements(enrollments: Enrollment[]): Record<string, string> {
+  const planning = new Set(SEMESTERS.map(sem => sem.id))
+  const result: Record<string, string> = {}
+  for (const e of [...enrollments].sort((a, b) => a.semester.localeCompare(b.semester))) {
+    if (planning.has(e.semester) && !isPassed(e) && e.grade !== 'F' && e.assessment !== 'N') result[e.code] = e.semester
+  }
+  return result
+}
+
+export type ImportPlanEffect =
+  | { kind: 'none'; placements: Record<string, string> }
+  | { kind: 'fill'; placements: Record<string, string>; changed: number }
+  | { kind: 'variant'; placements: Record<string, string>; changed: number; name: string }
+
+/**
+ * What a transcript import does to the plan. KOS enrollments are facts, so they go into the plan.
+ * An empty plan (first import) is filled in place; a plan the user already shaped is never
+ * overwritten: a new variant "Podle KOSu {date}" gets the enrollments and becomes active.
+ */
+export function importPlanEffect(state: StudyState, preview: ImportPreview, today = new Date()): ImportPlanEffect {
+  const placements = kosPlacements(preview.enrollments)
+  const active = state.plans.find(x => x.id === state.activePlanId) ?? state.plans[0]
+  const changed = Object.entries(placements).filter(([code, sem]) => active.placements[code] !== sem).length
+  if (!changed) return { kind: 'none', placements }
+  const shaped = Object.values(active.placements).some(Boolean)
+  if (!shaped) return { kind: 'fill', placements, changed }
+  const base = `Podle KOSu ${today.getDate()}. ${today.getMonth() + 1}. ${today.getFullYear()}`
+  let name = base
+  for (let n = 2; state.plans.some(x => x.name === name); n++) name = `${base} (${n})`
+  return { kind: 'variant', placements, changed, name }
+}
+

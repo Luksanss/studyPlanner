@@ -3,7 +3,8 @@
 
 import { useId, useState, type DragEvent } from 'react'
 import { Info, Upload } from 'lucide-react'
-import type { ImportPreview } from '../lib/imports'
+import { importPlanEffect, type ImportPreview } from '../lib/imports'
+import { semesterLabel, type StudyState } from '../lib/model'
 import { readImport } from '../lib/readFile'
 import { fromDate } from '../lib/results'
 import {
@@ -110,7 +111,7 @@ export function PreviewSource({ preview, fileName }: { preview: ImportPreview; f
 }
 
 /** The numbers and the per-semester table of what was read. */
-export function PreviewBody({ preview }: { preview: ImportPreview }) {
+export function PreviewBody({ preview, state }: { preview: ImportPreview; state?: StudyState }) {
   if (preview.kind === 'legacy') {
     const placed = Object.values(preview.placements ?? {}).filter(Boolean).length
     return <div className="import-preview">
@@ -149,5 +150,17 @@ export function PreviewBody({ preview }: { preview: ImportPreview }) {
       </table>
     </div> : <span className="hint">Nejsou tu žádné studijní výsledky.</span>}
     {uncheckedCredits(preview) && <span className="hint">Výpis nemá souhrn kreditů, takže ho nemám s čím porovnat. Zkontroluj součty sám.</span>}
+    {state && <PlanEffectNote state={state} preview={preview} />}
   </div>
+}
+
+/** What the import does to the plan: KOS enrollments go in, existing plans are never overwritten. */
+function PlanEffectNote({ state, preview }: { state: StudyState; preview: ImportPreview }) {
+  const effect = importPlanEffect(state, preview)
+  const bySemester = new Map<string, number>()
+  for (const sem of Object.values(effect.placements)) bySemester.set(sem, (bySemester.get(sem) ?? 0) + 1)
+  const list = [...bySemester.entries()].sort().map(([sem, n]) => `${semesterLabel(sem)}: ${n}`).join(', ')
+  if (effect.kind === 'none') return list ? <span className="hint">Zápisy z KOSu ({list}) už v plánu máš.</span> : null
+  if (effect.kind === 'fill') return <span className="hint">Zápisy z KOSu ({list}) doplním do plánu.</span>
+  return <span className="hint">Zápisy z KOSu ({list}) dám do nové varianty plánu „{effect.name}“ a přepnu na ni. Tvoje dosavadní plány zůstanou beze změny.</span>
 }
