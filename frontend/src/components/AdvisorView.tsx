@@ -250,18 +250,12 @@ export default function AdvisorView({ state, onAddToPlan }: {
           ? <button type="button" className="adv-send" aria-label="Zastavit odpověď" title="Zastavit" onClick={() => abortRef.current?.abort()}><Square size={12} fill="currentColor" /></button>
           : <button type="submit" className="adv-send" aria-label="Odeslat" disabled={!draft.trim()}><ArrowUp size={16} /></button>}
       </form>
-      <p className="chat-hint">Poradce se může splést. O zápisu rozhoduje studijní oddělení.</p>
       {backend?.backend === 'claude-code' && backend.loggedIn === false && <p className="chat-hint adv-login">
         Claude Code na tvém počítači není přihlášený. V terminálu spusť <code>claude auth login</code> a pak se zeptej znovu.
       </p>}
-      <p className="chat-hint adv-privacy">
-        {backend?.backend === 'claude-code'
-          ? 'Odpovídá Claude Code na tvém počítači z tvého předplatného Claude. S každou otázkou mu posílám tvoje předměty, známky a plán (bez jména).'
-          : backend?.backend === 'api'
-            ? 'Odpovídá Claude API (placený klíč). S každou otázkou se do něj posílají tvoje předměty, známky a plán (bez jména).'
-            : 'S každou otázkou se do Claude posílají tvoje předměty, známky a plán (bez jména).'}
-        {remembered.length > 0 && <> Pamatuju si: {remembered.join(', ')}. <button type="button" className="link-btn" onClick={() => update(s => ({ ...s, profile: { likes: [], dislikes: [], selfStudyHours: null, notes: [] } }))}>Zapomenout</button></>}
-      </p>
+      {remembered.length > 0 && <p className="chat-hint adv-privacy">
+        Pamatuju si: {remembered.join(', ')}. <button type="button" className="link-btn" onClick={() => update(s => ({ ...s, profile: { likes: [], dislikes: [], selfStudyHours: null, notes: [] } }))}>Zapomenout</button>
+      </p>}
     </div>
   </main>
 }
