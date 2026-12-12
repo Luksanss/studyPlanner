@@ -6,7 +6,7 @@ import { kosLink, lookupCourse } from '../lib/sources'
 import {
   applyHours, applyManual, attemptState, attemptTooltip, blankCourse, CODE_PATTERN, COMPLETION_OPTIONS,
   completionText, courseDeadlines, courseHistory, courseLinks, courseMeta, groupOptions, historyLine, historyTitle,
-  hoursDraft, hoursProblem, hoursUserOwned, isOffCatalogue, lastOfferedText, manualDraft, manualProblem, manualRange,
+  hoursByHand, hoursDraft, hoursProblem, hoursUserOwned, isOffCatalogue, lastOfferedText, manualDraft, manualProblem, manualRange,
   offlineCourse, parseSelfStudy, placementOptions, recommendedText, requisiteSummary, requisiteText, SEASON_OPTIONS,
   selfStudyInput, whereIs, type HoursDraft, type ManualDraft,
 } from '../lib/course'
@@ -341,6 +341,8 @@ function CatalogueRows({ state, course, off, onEdit, onSave }: {
   </>
 }
 
+const EMPTY_HOURS: HoursDraft = { lectures: '', practices: '', labs: '' }
+
 /**
  * Teaching hours for a catalogue course whose KOS extent has none: "Doplnit hodiny", or the
  * hours entered by hand (no KOS mark) with "Upravit". Opens a small inline editor.
@@ -348,19 +350,33 @@ function CatalogueRows({ state, course, off, onEdit, onSave }: {
 function HoursLine({ course, onSave }: { course: Course; onSave: (course: Course) => boolean }) {
   const id = useId()
   const [open, setOpen] = useState(false)
-  const [draft, setDraft] = useState<HoursDraft>(() => hoursDraft(course))
+  const [draft, setDraft] = useState<HoursDraft>(EMPTY_HOURS)
   const [problem, setProblem] = useState('')
-  const known = course.hoursKnown !== false
+  const link = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
+  // Only hours the user typed are shown as theirs; a legacy 0 h from a V1 import is "unknown".
+  const byHand = hoursByHand(course)
+
+  useEffect(() => {
+    if (open || !refocus.current) return
+    refocus.current = false
+    link.current?.focus()
+  }, [open])
+
+  function close() {
+    refocus.current = true
+    setOpen(false)
+  }
 
   if (!open) {
     const range = manualRange(course)
     return <span className="prop-note hours-line">
-      {known && <>ručně <span className="range">{range === '0' ? '0 h' : range}</span><span aria-hidden="true"> · </span></>}
-      <button type="button" className="link-btn" onClick={() => {
-        setDraft(hoursDraft(course))
+      {byHand && <>ručně <span className="range">{range === '0' ? '0 h' : range}</span><span aria-hidden="true"> · </span></>}
+      <button ref={link} type="button" className="link-btn" onClick={() => {
+        setDraft(byHand ? hoursDraft(course) : EMPTY_HOURS)
         setProblem('')
         setOpen(true)
-      }}>{known ? 'Upravit' : 'Doplnit hodiny'}</button>
+      }}>{byHand ? 'Upravit' : 'Doplnit hodiny'}</button>
     </span>
   }
 
@@ -370,7 +386,7 @@ function HoursLine({ course, onSave }: { course: Course; onSave: (course: Course
       setProblem(p)
       return
     }
-    if (onSave(applyHours(course, draft))) setOpen(false)
+    if (onSave(applyHours(course, draft))) close()
     else setProblem('Hodiny se nepodařilo uložit.')
   }
 
@@ -383,7 +399,7 @@ function HoursLine({ course, onSave }: { course: Course; onSave: (course: Course
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        setOpen(false)
+        close()
       } else if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
         e.preventDefault()
         save()
@@ -412,44 +428,66 @@ function HoursLine({ course, onSave }: { course: Course; onSave: (course: Course
     <p className="hint">KOS rozsah v hodinách týdně neuvádí. Zadej je podle rozvrhu, např. 2P+2C jsou 2 a 2. Když necháš všechna pole prázdná, beru je zase jako neznámé.</p>
     {problem && <p className="error" role="alert">{problem}</p>}
     <div className="hours-actions">
-      <button type="button" className="btn" onClick={() => setOpen(false)}>Zrušit</button>
+      <button type="button" className="btn" onClick={close}>Zrušit</button>
       <button type="button" className="btn primary" onClick={save}>Uložit</button>
     </div>
   </div>
 }
 
-/** The user's own note: "Přidat" opens a textarea, saved on blur; Escape drops the edit. */
+/**
+ * The user's own note: "Přidat" / "Upravit" opens a textarea. It saves with "Hotovo" or when focus
+ * leaves the editor; Escape drops the edit. Closing returns focus to the link, except when focus moved elsewhere.
+ */
 function NoteRow({ course, onSave }: { course: Course; onSave: (course: Course) => boolean }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState('')
-  const cancelled = useRef(false)
+  const link = useRef<HTMLButtonElement>(null)
+  const done = useRef<HTMLButtonElement>(null)
+  const area = useRef<HTMLTextAreaElement>(null)
+  const closing = useRef(false)
+  const refocus = useRef(false)
+
+  useEffect(() => {
+    if (editing || !refocus.current) return
+    refocus.current = false
+    link.current?.focus()
+  }, [editing])
 
   function open() {
-    cancelled.current = false
+    closing.current = false
     setDraft(course.note ?? '')
+    setProblem('')
     setEditing(true)
   }
 
-  function commit() {
-    if (cancelled.current) return
+  function close(returnFocus: boolean) {
+    closing.current = true
+    refocus.current = returnFocus
+    setProblem('')
+    setEditing(false)
+  }
+
+  /** Saves a changed note and closes; on failure the editor stays open with the error. */
+  function commit(returnFocus: boolean) {
+    if (closing.current) return
     const note = draft.trim()
     if (note !== (course.note ?? '').trim() && !onSave({ ...course, note: note || undefined })) {
       setProblem('Poznámku se nepodařilo uložit.')
       return
     }
-    setProblem('')
-    setEditing(false)
+    close(returnFocus)
   }
 
   return <div className="prop note-prop">
     <span className="label">Poznámka</span>
     <div className="value">
-      {!editing && <button type="button" className="link-btn" onClick={open}>{course.note ? 'Upravit' : 'Přidat'}</button>}
+      {!editing && <button ref={link} type="button" className="link-btn" onClick={open}>{course.note ? 'Upravit' : 'Přidat'}</button>}
     </div>
     {!editing && course.note && <p className="note-text">{course.note}</p>}
     {editing && <div className="note-edit">
       <textarea
+        ref={area}
         className="note-box"
         rows={3}
         maxLength={2000}
@@ -462,19 +500,28 @@ function NoteRow({ course, onSave }: { course: Course; onSave: (course: Course) 
           e.currentTarget.setSelectionRange(end, end)
         }}
         onChange={e => setDraft(e.target.value)}
-        onBlur={commit}
+        onBlur={e => {
+          // Tabbing to "Hotovo" must not close the editor under it; Hotovo saves itself.
+          if (e.relatedTarget !== done.current) commit(false)
+        }}
         onKeyDown={e => {
           if (e.key === 'Escape') {
             e.preventDefault()
             e.stopPropagation()
-            cancelled.current = true
-            setProblem('')
-            setEditing(false)
+            close(true)
           }
         }}
       />
       {problem && <span className="error" role="alert">{problem}</span>}
-      <button type="button" className="btn">Hotovo</button>
+      <button
+        ref={done}
+        type="button"
+        className="btn"
+        // Keep focus in the textarea on a mouse click, so blur does not save first.
+        onMouseDown={e => e.preventDefault()}
+        onClick={() => commit(true)}
+        onBlur={e => { if (e.relatedTarget !== area.current) commit(false) }}
+      >Hotovo</button>
     </div>}
   </div>
 }

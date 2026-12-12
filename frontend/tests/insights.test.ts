@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { initialState } from '../src/lib/catalogue.ts'
-import type { Enrollment, StudyState } from '../src/lib/model.ts'
+import { migrate, type Enrollment, type StudyState } from '../src/lib/model.ts'
 import { checkRequisites, issues, parseRequisites, progress, semesterLoad, semesterNumber, timeline, yearChecks, zPrep } from '../src/lib/insights.ts'
 
 function enrollment(code: string, semester: string, grade: string, credits: number, completion = 'Z,ZK', assessment = 'Z'): Enrollment {
@@ -75,7 +75,7 @@ test('Issues name the shortfall, group gaps, season clashes, broken conditions a
   s.courses.find(c => c.code === 'B4B36ZUI')!.season = 'winter'
   const list = issues(s)
   const titles = list.map(i => i.title)
-  assert.ok(titles.some(t => /^Plán končí na 46 z 180 kr\./.test(t)))
+  assert.ok(titles.some(t => /^Plán končí na 46 ze 180 kr\./.test(t)))
   assert.ok(titles.some(t => /Odborné povinně volitelné: chybí 2 předměty/.test(t)))
   assert.ok(titles.some(t => /Základy umělé inteligence: v létě nebývá vypsán/.test(t)))
   assert.ok(titles.some(t => /Odhad samostudia chybí u 4 předmětů/.test(t)))
@@ -98,5 +98,26 @@ test('Year and semester credit rules: 40 a year, 20 to 40 a semester, with the d
   const near = { ...s, settings: { ...s.settings, targetCredits: 40 } }
   assert.ok(yearChecks(near).every(y => y.remainingAtStart < 40))
   assert.ok(issues(near).some(i => /děkan může stanovit jiný počet/.test(i.detail)))
+})
+
+test('The unconfirmed 60 h limit is cleared once; a 60 set later is kept', () => {
+  const old = study()
+  delete old.migrations
+  old.settings.weekBudget = 60
+  const once = migrate(old)
+  assert.equal(once.settings.weekBudget, null)
+  assert.deepEqual(once.migrations, ['limit-unset'])
+  const chosen = { ...once, settings: { ...once.settings, weekBudget: 60 } }
+  assert.equal(migrate(chosen).settings.weekBudget, 60)
+})
+
+test('A final year with only the thesis and a little more is not flagged under the 40-credit rule', () => {
+  const s = study()
+  // 150 credits already earned, then 11 + 20 (thesis) planned for 2027/28.
+  s.enrollments.push({ id: 'big', code: 'B4B33RPZ', semester: 'B252', grade: 'A', credits: 150, completion: 'Z,ZK', assessment: 'Z', role: 'P', date: '', teacher: '', source: 'synthetic' })
+  s.plans[0].placements = { BBAP20: 'B272', B2B38EMBA: 'B271', B3B02FY2: 'B271' }
+  const last = yearChecks(s).find(y => y.year === '2027/28')!
+  assert.equal(last.finalStretch, true)
+  assert.ok(!issues(s).some(i => i.title.startsWith('Rok 2027/28')))
 })
 

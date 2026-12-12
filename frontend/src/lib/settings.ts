@@ -181,14 +181,25 @@ export function importFileProblem(fileName: string, mode: ImportMode) {
   return pdf ? 'Tohle je PDF. Výpis z KOSu nahraješ přes „Nahrát výpis z KOSu (PDF)“.' : 'Vyber JSON zálohu ze Semesteru.'
 }
 
-/** The study onboarding finishes with: the merged import, which must contain results, under the typed name. */
-export function onboardingResult(state: StudyState, preview: ImportPreview, name: string): StudyState {
+/**
+ * The merged import, refused when it would leave no study results: the app would drop back to
+ * onboarding and a backup restore would have replaced everything with nothing to undo it.
+ */
+export function mergeWithResults(state: StudyState, preview: ImportPreview): StudyState {
   const next = mergeImport(state, preview)
   if (!next.enrollments.length) {
-    throw new Error(preview.kind === 'results'
-      ? 'Ve výpisu nejsou žádné výsledky.'
-      : 'V tomhle souboru nejsou studijní výsledky. Nahraj výpis z KOSu nebo zálohu, která výsledky obsahuje.')
+    throw new Error(preview.kind === 'backup'
+      ? 'Tahle záloha neobsahuje žádné studijní výsledky, takže ji neobnovím. Vyber zálohu s výsledky, nebo nahraj výpis z KOSu.'
+      : preview.kind === 'legacy'
+        ? 'V tomhle souboru nejsou studijní výsledky. Nejdřív nahraj výpis z KOSu.'
+        : 'Ve výpisu nejsou žádné výsledky.')
   }
+  return next
+}
+
+/** The study onboarding finishes with: the merged import, which must contain results, under the typed name. */
+export function onboardingResult(state: StudyState, preview: ImportPreview, name: string): StudyState {
+  const next = mergeWithResults(state, preview)
   const typed = name.trim()
   return typed ? { ...next, settings: { ...next.settings, name: typed } } : next
 }

@@ -4,8 +4,8 @@ import { activePlan, completedCodes, repeatingCodes, SEMESTERS, type Course, typ
 import { CURRENT_SEMESTER, plural, progress, semesterLoad, type Load, type Progress } from '../lib/insights'
 import { searchCatalogue, type CatalogueHit } from '../lib/sources'
 import {
-  completedLine, courseFlags, defaultPoolFilter, filterPool, groupNote, groupStatuses, groupValue, newCatalogueHits,
-  planBanner, poolCounts, poolCourses, poolFlags, roomSemester, SEASON_WORDS, searchStudy, semesterCourses,
+  completedLine, courseFlags, defaultPoolFilter, filterPool, groupNote, groupStatuses, groupValue, moreLabel, newCatalogueHits,
+  planBanner, poolCounts, poolCourses, poolFlags, roomLabel, roomSemester, SEASON_WORDS, searchStudy, semesterCourses,
   weekNotes, weekParts, weekScale, type CardFlag, type GroupStatus, type PoolFilter,
 } from '../lib/plan'
 import { Bar, fmt, RoleChip, Swatch, teachingHours, type Segment } from './ui'
@@ -312,7 +312,7 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
               {sem.courses.map(({ course, flags }) => card(course, flags))}
             </div>
             {board.room === sem.id
-              ? <button type="button" className="dropzone room" onClick={showElectives}><Plus size={14} />Místo pro chybějících {p.missing} kr.</button>
+              ? <button type="button" className="dropzone room" onClick={showElectives}><Plus size={14} />{roomLabel(p.missing)}</button>
               : <div className="dropzone">Přetáhni sem předmět</div>}
           </section>
         })}
@@ -360,7 +360,7 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
             {!list.length && <p className="pool-hint">{EMPTY_POOL[tab]}</p>}
             {list.length > POOL_LIMIT && <div className="pool-more">
               <button type="button" className="link-btn" onClick={() => setExpanded(!expanded)}>
-                {expanded ? 'Zobrazit méně' : `Zobrazit dalších ${list.length - POOL_LIMIT}`}
+                {expanded ? 'Zobrazit méně' : moreLabel(list.length - POOL_LIMIT)}
               </button>
             </div>}
           </>}

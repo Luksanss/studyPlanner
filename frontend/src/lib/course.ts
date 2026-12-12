@@ -28,9 +28,12 @@ export function seasonText(season: Season) {
   return 'období ?'
 }
 
-/** Weekly teaching in real hours, or null when the extent is unknown. */
+/**
+ * Weekly teaching in real hours, or null when the extent is unknown. Where KOS gives no weekly
+ * hours ("4s"), only hours the user typed count, not e.g. the 0 h an old V1 import carries.
+ */
 export function weeklyHours(course: Course, lessonMinutes: number): number | null {
-  if (course.hoursKnown === false) return null
+  if (course.hoursKnown === false || (hoursUserOwned(course) && !hoursByHand(course))) return null
   return ((course.lectures + course.practices + course.labs) * lessonMinutes) / 60
 }
 
@@ -167,18 +170,23 @@ export const historyTitle = (history: Enrollment[]) => (history.length === 1 && 
 
 // ---- Attempts --------------------------------------------------------------------------
 
-const failed = (e: Enrollment) => !isPassed(e) && (e.grade === 'F' || e.assessment === 'N')
+/**
+ * An enrollment that has used up one of the two allowed: not passed, and either from a past
+ * semester (finished without a pass, even with no F or N, e.g. zápočet Z but no exam grade) or
+ * already failed (F, or zápočet N). A running enrollment without a result has not used one yet.
+ */
+const usedUp = (e: Enrollment) => !isPassed(e) && (e.semester < CURRENT_SEMESTER || e.grade === 'F' || e.assessment === 'N')
 
 /**
  * SZŘ ČVUT čl. 6 odst. 3–5: a course not passed may be enrolled a second time, and each course
- * at most twice. So once a course has a failed enrollment (F, or zápočet N) and is not passed,
- * its next enrollment is the last one allowed ("last"). Two failed enrollments leave none
- * ("none"). Equivalent or substitute courses also count as a second enrollment; that is not
- * tracked here.
+ * at most twice. So once a course has an enrollment that ended without a pass and it is still
+ * not passed, the next enrollment (or the one running now) is the last one allowed ("last").
+ * Two such enrollments leave none ("none"). Equivalent or substitute courses also count as a
+ * second enrollment; that is not tracked here.
  */
 export function attemptState(history: Enrollment[]): 'last' | 'none' | null {
   if (history.some(isPassed)) return null
-  const n = history.filter(failed).length
+  const n = history.filter(usedUp).length
   return n >= 2 ? 'none' : n === 1 ? 'last' : null
 }
 
@@ -251,6 +259,9 @@ export function kosExtentKnown(range?: string) {
  */
 export const hoursUserOwned = (course: Course) => !!course.syncedAt && !kosExtentKnown(course.range)
 
+/** Hours the user typed ("Doplnit hodiny" or the manual form), as opposed to KOS's or a legacy 0. */
+export const hoursByHand = (course: Course) => course.hoursKnown !== false && course.hoursSource === 'user'
+
 export interface HoursDraft {
   lectures: string
   practices: string
@@ -274,11 +285,21 @@ export function hoursProblem(d: HoursDraft) {
   return ''
 }
 
-/** Hours count as known once any of the three is filled in; all three empty means unknown again. */
+/**
+ * Hours count as known, and as typed by the user (hoursSource 'user', which the daily refresh
+ * keeps), once any of the three is filled in. All three empty means unknown again.
+ */
 export function applyHours(course: Course, d: HoursDraft): Course {
   const entered = [d.lectures, d.practices, d.labs].some(v => v.trim())
   const hour = (v: string) => (v.trim() ? num(v) : 0)
-  return { ...course, lectures: hour(d.lectures), practices: hour(d.practices), labs: hour(d.labs), hoursKnown: entered }
+  return {
+    ...course,
+    lectures: hour(d.lectures),
+    practices: hour(d.practices),
+    labs: hour(d.labs),
+    hoursKnown: entered,
+    hoursSource: entered ? 'user' : undefined,
+  }
 }
 
 // ---- Manual form (courses outside the FEL catalogue) -----------------------------------

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronUp, Info } from 'lucide-react'
 import { completedCodes, earnedCredits, groupProgress, plannedCourses, PLAN_URL, type StudyState } from '../lib/model'
-import { CURRENT_SEMESTER, issues, plural, progress, semesterLoad, timeline, type Issue, type IssueAction } from '../lib/insights'
+import { CURRENT_SEMESTER, issues, plural, progress, semesterLoad, timeline, zPrep, type Issue, type IssueAction } from '../lib/insights'
 import { timetableSummary, upcomingDeadlines } from '../lib/feeds'
 import type { Feeds, FeedState } from './useFeeds'
 import { Bar, clock, fmt, fmt2, RoleChip, shortDay, Src, Swatch, teachingHours } from './ui'
@@ -89,7 +89,7 @@ export default function Overview({ state: s, feeds, onAction, onCourse, onOpenPl
           return <button type="button" key={t.id} className={`sem-card ${t.kind === 'current' ? 'current' : ''}`} onClick={onOpenPlan}>
             <span className="sem-no">{t.number}. sem.</span>
             <span className="sem-name">{t.name}</span>
-            <span className="sem-credits">{t.kind === 'past' ? t.earned : t.planned}<span>{t.kind === 'past' ? `/ ${t.enrolled} kr.` : t.kind === 'current' && t.enrolled ? 'kr. zapsáno' : 'kr. v plánu'}</span></span>
+            <span className="sem-credits">{t.kind === 'past' ? t.earned : t.kind === 'current' && t.enrolled ? t.enrolled : t.planned}<span>{t.kind === 'past' ? `/ ${t.enrolled} kr.` : t.kind === 'current' && t.enrolled ? 'kr. zapsáno' : 'kr. v plánu'}</span></span>
             <Bar variant="hair" segments={t.kind === 'past'
               ? [{ value: t.earned, className: 'seg-done' }, { value: t.enrolled - t.earned, className: t.toRepeat ? 'seg-missing' : 'seg-empty' }]
               : [{ value: total, className: t.kind === 'current' ? 'seg-now' : 'seg-plan' }]} max={Math.max(total, 30)} />
@@ -146,7 +146,7 @@ function CurrentCourses({ state: s, courses, enrolled, onCourse, onSettings }: {
     </ul>
     <div className="card-foot">
       <div className="card-foot-row">
-        <span><strong className="num">{fmt(load.known)} h</strong> týdně{load.limit !== null ? ` z ${load.limit} h` : ''}{load.unknownSelfStudy ? ' + samostudium' : ''}</span>
+        <span><strong className="num">{fmt(load.known)} h</strong> týdně{load.limit !== null ? ` ${zPrep(load.limit)} ${fmt(load.limit)} h` : ''}{load.unknownSelfStudy ? ' + samostudium' : ''}</span>
         {load.limit === null
           ? <button type="button" className="link-btn" onClick={onSettings}>Nastavit limit</button>
           : load.over > 0 ? <span className="warn-text">o {fmt(load.over)} h přes limit</span> : <span className="ok-text">volno {fmt(load.limit - load.known)} h</span>}
@@ -218,8 +218,9 @@ function Requirements({ state: s }: { state: StudyState }) {
   const missing = groups.filter(g => !met(g)).length
   const p = progress(s)
   return <section className="card">
+    <h2 className="sr-only">Podmínky plánu BIO 2018</h2>
     <button type="button" className="requirements-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <h2 className="h2">Podmínky plánu BIO 2018</h2>
+      <span className="h2">Podmínky plánu BIO 2018</span>
       <span className="summary">{groups.length - missing} {plural(groups.length - missing, 'skupina', 'skupiny', 'skupin')} v pořádku{missing ? <> · <span className="warn-text">{missing} chybí</span></> : ''}</span>
       <span className="link-btn">{open ? 'Skrýt' : 'Zobrazit'} {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
     </button>
@@ -231,10 +232,12 @@ function Requirements({ state: s }: { state: StudyState }) {
             {groups.map(g => {
               const ok = g.earned >= g.credits && g.passedCount >= g.count
               const status = ok ? 'splněno' : met(g) ? 'pokryto plánem' : g.count - g.passedCount - g.plannedCount > 0 ? `chybí ${g.count - g.passedCount - g.plannedCount} př.` : `chybí ${g.credits - g.earned - g.planned} kr.`
-              const unit = (cr: number, n: number) => (g.credits ? `${cr} kr.` : '') + (g.credits && n ? ' · ' : '') + (!g.credits || g.count > 1 && g.id !== 'core' ? `${n} př.` : '')
+              // Credits for credit groups, plus a course count where the count is the real constraint.
+              const showCount = !g.credits || (g.count > 1 && g.id !== 'core')
+              const unit = (cr: number, n: number) => [g.credits ? `${cr} kr.` : '', showCount ? `${n} př.` : ''].filter(Boolean).join(' · ')
               return <tr key={g.id}>
                 <td className="name">{g.name}</td>
-                <td className="track-cell"><Bar variant="hair" max={Math.max(g.credits, g.earned + g.planned, 1)} segments={[{ value: g.credits ? g.earned : g.passedCount, className: 'seg-done' }, { value: g.credits ? g.planned : g.plannedCount, className: 'seg-plan' }]} /></td>
+                <td className="track-cell"><Bar variant="hair" max={g.credits ? Math.max(g.credits, g.earned + g.planned) : Math.max(g.count, g.passedCount + g.plannedCount, 1)} segments={[{ value: g.credits ? g.earned : g.passedCount, className: 'seg-done' }, { value: g.credits ? g.planned : g.plannedCount, className: 'seg-plan' }]} /></td>
                 <td className="r num">{unit(g.earned, g.passedCount)}</td>
                 <td className="r num">{g.planned || g.plannedCount ? `+${unit(g.planned, g.plannedCount)}` : '—'}</td>
                 <td className="r num">{unit(g.credits, g.count)}</td>

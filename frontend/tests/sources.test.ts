@@ -111,7 +111,9 @@ test('Catalogue sync updates catalogue fields, keeps user fields and adds only P
   assert.equal(validateState(structuredClone(state)).catalogue?.planId, DEFAULT_PLAN_ID)
   assert.equal(catalogueIsStale(state, Date.parse(syncedAt) + 60_000), false)
   assert.equal(catalogueIsStale(state, Date.parse(syncedAt) + 25 * 3600_000), true)
-  const manual = { ...state, courses: state.courses.map(c => c.code === 'B0TEST3' ? { ...c, lectures: 0, practices: 4, labs: 0, hoursKnown: true } : c) }
+  const imported = { ...state, courses: state.courses.map(c => c.code === 'B0TEST3' ? { ...c, hoursKnown: true } : c) }
+  assert.equal(syncCatalogue(imported, plan, [], { generatedAt: null, syncedAt }).state.courses.find(c => c.code === 'B0TEST3')!.hoursKnown, false, 'a V1-style "known" 0 h is not a confirmed value')
+  const manual = { ...state, courses: state.courses.map(c => c.code === 'B0TEST3' ? { ...c, lectures: 0, practices: 4, labs: 0, hoursKnown: true, hoursSource: 'user' as const } : c) }
   const kept = syncCatalogue(manual, plan, [], { generatedAt: null, syncedAt }).state.courses.find(c => c.code === 'B0TEST3')!
   assert.deepEqual([kept.practices, kept.hoursKnown], [4, true], 'hours typed by hand survive when KOS has no usable extent')
   const again = syncCatalogue(state, plan, [], { generatedAt: null, syncedAt })

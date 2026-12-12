@@ -46,10 +46,12 @@ export function toCourse(src: SourceCourse, options: { plan?: SourcePlan; existi
     lectures: 0, practices: 0, labs: 0, selfStudy: null, hoursKnown: false, kosLink: kosLink(src.code), surveyLink: '',
   }
   const hours = src.extent.known
-    ? { lectures: src.extent.lectures, practices: src.extent.practices, labs: src.extent.labs, hoursKnown: true }
-    // KOS gives no usable extent ("4s"): keep whatever hours exist, and keep them confirmed if the
-    // user entered them by hand (CoursePanel "Doplnit hodiny"). A new course starts unverified.
-    : { lectures: base.lectures, practices: base.practices, labs: base.labs, hoursKnown: existing ? existing.hoursKnown !== false : false }
+    ? { lectures: src.extent.lectures, practices: src.extent.practices, labs: src.extent.labs, hoursKnown: true, hoursSource: undefined }
+    // KOS gives no usable extent ("4s"): only hours the user typed by hand (hoursSource 'user',
+    // CoursePanel "Doplnit hodiny") count as known. Anything else, e.g. a V1 import's 0 h, is unknown.
+    : existing?.hoursSource === 'user'
+      ? { lectures: base.lectures, practices: base.practices, labs: base.labs, hoursKnown: base.hoursKnown !== false, hoursSource: 'user' as const }
+      : { lectures: base.lectures, practices: base.practices, labs: base.labs, hoursKnown: false, hoursSource: undefined }
   return {
     ...base,
     ...hours,

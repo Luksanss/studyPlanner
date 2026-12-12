@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, ChevronDown, Info } from 'lucide-react'
 import type { StudyState } from '../lib/model'
-import { exportStudy } from '../lib/storage'
 import { FEED_LABELS, feedUrlProblem, type FeedKind, type FeedUrls } from '../lib/feeds'
 import {
   applySettingsDraft, maskFeedUrl, sameSettings, SETTINGS_FIELDS, settingsDraft,
@@ -14,12 +13,14 @@ import '../styles/settings.css'
 
 const SAVE_DELAY = 600
 
-export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds, onSyncCatalogue, onRestore, onReset }: {
+export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds, onSyncCatalogue, onExportBackup, onRestore, onReset }: {
   state: StudyState
   feeds: Feeds
   onSaveSettings: (settings: StudyState['settings']) => boolean
   onSaveFeeds: (urls: FeedUrls) => void
   onSyncCatalogue: () => Promise<string>
+  /** Downloads the backup; in recovery mode the app exports the preserved raw record, not `state`. */
+  onExportBackup: () => void
   onRestore: () => void
   onReset: () => void
 }) {
@@ -81,7 +82,7 @@ export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds
 
     <section className="settings-section" aria-labelledby="set-cal">
       <h2 id="set-cal">Kalendáře</h2>
-      <p>Volitelné. Bez nich ti v přehledu neukážu jen Dnes a Termíny.</p>
+      <p>Volitelné. Bez nich ti v přehledu nebudu ukazovat Dnes a Termíny.</p>
       {(['timetable', 'deadlines'] as const).map(kind => <FeedField
         key={kind}
         kind={kind}
@@ -101,7 +102,7 @@ export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds
       <h2 id="set-backup">Záloha</h2>
       <p>Odkazy na kalendáře do zálohy nedávám.</p>
       <div className="button-row">
-        <button type="button" className="btn" onClick={() => exportStudy(state)}>Stáhnout zálohu (JSON)</button>
+        <button type="button" className="btn" onClick={onExportBackup}>Stáhnout zálohu (JSON)</button>
         <button type="button" className="btn" onClick={onRestore}>Obnovit ze zálohy</button>
       </div>
     </section>
@@ -115,7 +116,7 @@ export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds
     </section>
 
     {confirmReset && <ResetDialog
-      state={state}
+      onExportBackup={onExportBackup}
       onCancel={() => setConfirmReset(false)}
       onReset={() => {
         profile.cancel()
@@ -374,8 +375,8 @@ function CatalogueSection({ catalogue, onSync }: {
   </section>
 }
 
-function ResetDialog({ state, onCancel, onReset }: {
-  state: StudyState
+function ResetDialog({ onExportBackup, onCancel, onReset }: {
+  onExportBackup: () => void
   onCancel: () => void
   onReset: () => void
 }) {
@@ -403,7 +404,7 @@ function ResetDialog({ state, onCancel, onReset }: {
       {error && <p className="error" role="alert">{error}</p>}
     </div>
     <div className="dialog-actions">
-      <button type="button" className="btn start" onClick={() => exportStudy(state)}>Stáhnout zálohu</button>
+      <button type="button" className="btn start" onClick={onExportBackup}>Stáhnout zálohu</button>
       <button type="button" className="btn" ref={cancelRef} onClick={onCancel}>Zrušit</button>
       <button type="button" className="btn danger" onClick={confirm}>Smazat všechno</button>
     </div>

@@ -5,6 +5,7 @@ import { useId, useState, type DragEvent } from 'react'
 import { Info, Upload } from 'lucide-react'
 import type { ImportPreview } from '../lib/imports'
 import { readImport } from '../lib/readFile'
+import { fromDate } from '../lib/results'
 import {
   importFileProblem, previewSemesters, previewStats, semesterCreditsText, uncheckedCredits, type ImportMode,
 } from '../lib/settings'
@@ -101,7 +102,7 @@ export function PrivacyNote({ mode }: { mode: ImportMode }) {
 /** "vysledky.pdf · Lékařská elektronika a bioinformatika, Bc." under the preview heading. */
 export function PreviewSource({ preview, fileName }: { preview: ImportPreview; fileName: string }) {
   const detail = preview.backup
-    ? `záloha z ${new Date(preview.backup.updatedAt).toLocaleDateString('cs-CZ')} · ${preview.backup.settings.name}`
+    ? `záloha ${fromDate(preview.backup.updatedAt)} · ${preview.backup.settings.name}`
     : preview.kind === 'legacy'
       ? 'plán z původního Semester Planneru'
       : 'Lékařská elektronika a bioinformatika, Bc.'

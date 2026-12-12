@@ -4,7 +4,7 @@ import { initialState } from '../src/lib/catalogue.ts'
 import type { Course, Enrollment, StudyState } from '../src/lib/model.ts'
 import { checkRequisites, type RequisiteCheck } from '../src/lib/insights.ts'
 import {
-  applyHours, applyManual, attemptState, blankCourse, completionText, courseDeadlines, courseHistory, courseLinks, courseMeta,
+  applyHours, applyManual, attemptState, hoursByHand, weeklyHours, blankCourse, completionText, courseDeadlines, courseHistory, courseLinks, courseMeta,
   groupOptions, historyLine, hoursDraft, hoursProblem, hoursUserOwned, kosExtentKnown, historyText, historyTitle, isOffCatalogue, lastOfferedText, manualDraft, manualProblem,
   manualRange, metaText, offlineCourse, parseSelfStudy, placementOptions, recommendedText, requisiteSummary,
   requisiteText, seasonText, selfStudyInput, webLinkLabel,
@@ -103,13 +103,21 @@ test('History lines: grade with date, credit only, in progress', () => {
   assert.equal(historyTitle(courseHistory(s, 'BAB31GEN')), 'Historie', 'an enrollment still running is not "last time"')
 })
 
-test('Attempts: a failed, not passed course has one enrollment left (SZŘ čl. 6)', () => {
+test('Attempts: a course not passed after an enrollment has one left (SZŘ čl. 6)', () => {
   const s = study()
   assert.equal(attemptState(courseHistory(s, 'B0B01STP')), 'last', 'F, not passed yet')
   assert.equal(attemptState(courseHistory(s, 'B3B02FY2')), 'last', 'zápočet N counts as failed')
   assert.equal(attemptState(courseHistory(s, 'B2B31ZEOA')), null, 'failed, then passed')
   assert.equal(attemptState(courseHistory(s, 'BAB31GEN')), null, 'first enrollment still running')
   assert.equal(attemptState([enrollment('X1', 'B241', 'F', 4), enrollment('X1', 'B251', 'F', 4)]), 'none')
+
+  const pastNoGrade = enrollment('X2', 'B251', '', 5, 'Z,ZK', 'Z')
+  assert.equal(attemptState([pastNoGrade]), 'last', 'a past enrollment without a pass used one up, even with no F or N')
+  assert.equal(attemptState([enrollment('X2', 'B252', '', 5, 'Z,ZK', '')]), 'last', 'past, no result at all')
+  assert.equal(attemptState([pastNoGrade, enrollment('X2', 'B261', '', 5, 'Z,ZK', '')]), 'last', 'the running second enrollment is the last one')
+  assert.equal(attemptState([pastNoGrade, enrollment('X2', 'B252', '', 5, 'Z,ZK', 'Z')]), 'none', 'two past enrollments without a pass')
+  assert.equal(attemptState([enrollment('X2', 'B261', '', 5, 'Z,ZK', 'Z')]), null, 'zápočet so far in the running semester: nothing used up yet')
+  assert.equal(attemptState([enrollment('X2', 'B261', 'F', 5)]), 'last', 'failed in the running semester')
 })
 
 test('Deadlines: only this course, upcoming, soonest first', () => {
@@ -193,4 +201,26 @@ test('Hours by hand: only for catalogue courses whose KOS extent has no weekly h
   assert.deepEqual(hoursDraft(entered), { lectures: '0', practices: '1,5', labs: '0' })
   assert.equal(hoursUserOwned(entered), true, 'still editable after saving')
   assert.equal(applyHours(entered, { lectures: '', practices: '', labs: '' }).hoursKnown, false, 'all empty is unknown again')
+})
+
+test('Hand-entered hours are marked, so a legacy 0 h is not shown as the user\'s', () => {
+  const s = study()
+  const proj: Course = { ...course(s, 'BBPROJ4'), range: '4s', hoursKnown: false, syncedAt: '2026-12-12T08:00:00Z' }
+  const saved = applyHours(proj, { lectures: '', practices: '1,5', labs: '' })
+  assert.equal(saved.hoursSource, 'user')
+  assert.equal(hoursByHand(saved), true)
+  assert.equal(weeklyHours(saved, 45), 1.125)
+  const cleared = applyHours(saved, { lectures: '', practices: '', labs: '' })
+  assert.deepEqual([cleared.hoursKnown, cleared.hoursSource], [false, undefined], 'cleared back to unknown drops the mark')
+
+  // A V1 import or old backup: hoursKnown true with 0 h, no mark.
+  const legacy: Course = { ...proj, hoursKnown: true, lectures: 0, practices: 0, labs: 0 }
+  assert.equal(hoursByHand(legacy), false, 'not shown as "ručně 0 h"')
+  assert.equal(weeklyHours(legacy, 45), null, 'the header says "? h", not 0 h')
+  assert.equal(courseMeta(legacy, 45).hours, '? h')
+  assert.equal(weeklyHours({ ...legacy, range: '2P+2C', lectures: 2, practices: 2 }, 45), 3, 'KOS hours are unaffected')
+
+  const manual = applyManual(blankCourse('BV002FC'), { ...manualDraft(blankCourse('BV002FC')), name: 'Fyzikální čtvrtky', credits: '1', lectures: '2' })
+  assert.equal(manual.hoursSource, 'user', 'the off-catalogue form marks typed hours too')
+  assert.equal(applyManual(manual, { ...manualDraft(manual), lectures: '', practices: '', labs: '' }).hoursSource, undefined)
 })

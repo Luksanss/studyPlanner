@@ -13,6 +13,14 @@ import { CURRENT_SEMESTER, plural } from './insights.ts'
  */
 export type RowStatus = 'passed' | 'failed' | 'passed-later' | 'enrolled' | 'no-result'
 
+export const STATUS_LABELS: Record<RowStatus, string> = {
+  'passed': 'splněno',
+  'failed': 'nesplněno',
+  'passed-later': 'později splněno',
+  'enrolled': 'zapsáno',
+  'no-result': 'bez výsledku',
+}
+
 export type ResultFilter = 'all' | 'passed' | 'failed' | 'none'
 
 export interface ResultRow {
@@ -42,6 +50,16 @@ export function resultRows(s: StudyState): ResultRow[] {
   return [...s.enrollments]
     .sort((a, b) => b.semester.localeCompare(a.semester) || a.code.localeCompare(b.code) || a.id.localeCompare(b.id))
     .map(e => ({ enrollment: e, name: names.get(e.code) ?? e.code, status: rowStatus(e, done) }))
+}
+
+/**
+ * Accessible name of a clickable row. The row is a button, so screen readers do not read its
+ * cells; the name carries the result: "Statistika…, B0B01STP, známka F, nesplněno: otevřít detail".
+ */
+export function rowLabel(row: ResultRow) {
+  const e = row.enrollment
+  const grade = e.grade ? `, známka ${e.grade}` : ''
+  return `${row.name}, ${e.code}${grade}, ${STATUS_LABELS[row.status]}: otevřít detail`
 }
 
 /** Lower case without diacritics, so "zaklady" finds "Základy". */

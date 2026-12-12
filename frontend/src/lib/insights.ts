@@ -272,7 +272,7 @@ export function issues(s: StudyState): Issue[] {
   const plan = activePlan(s)
   const planned = SEMESTERS.flatMap(sem => plannedCourses(s, sem.id))
   if (p.missing > 0) {
-    result.push({ kind: 'risk', title: `Plán končí na ${p.total} z ${p.target} kr.`, detail: `chybí ${p.missing} kr.`, action: { to: 'plan', label: 'Doplnit plán' } })
+    result.push({ kind: 'risk', title: `Plán končí na ${p.total} ${zPrep(p.target)} ${p.target} kr.`, detail: `chybí ${p.missing} kr.`, action: { to: 'plan', label: 'Doplnit plán' } })
   }
   for (const g of groupProgress(s)) {
     const have = g.earned + g.planned
@@ -296,10 +296,10 @@ export function issues(s: StudyState): Issue[] {
     }
   }
   for (const y of yearChecks(s)) {
-    if (y.credits >= YEAR_MINIMUM || y.credits === 0) continue
-    const detail = y.finalStretch
-      ? 'zbývá jen bakalářka a do 30 kr.: stačí 2/3 zapsaných kreditů (vyhláška FEL 4/2016)'
-      : y.remainingAtStart < YEAR_MINIMUM
+    // In the final stretch (thesis + at most 30 credits) 2/3 of the enrolled credits are enough,
+    // and a plan always earns what it enrols, so that year is not at risk.
+    if (y.credits >= YEAR_MINIMUM || y.credits === 0 || y.finalStretch) continue
+    const detail = y.remainingAtStart < YEAR_MINIMUM
         ? `do ${p.target} kr. ti chybí méně než 40, děkan může stanovit jiný počet (SZŘ čl. 14 odst. 5), ověř na studijním`
         : 'bez 40 kr. za rok studium končí (SZŘ čl. 14 odst. 4)'
     result.push({ kind: 'risk', title: `Rok ${y.year}: v plánu ${y.credits} kr., minimum je ${YEAR_MINIMUM}`, detail, action: { to: 'plan', label: 'Otevřít plán' } })

@@ -26,10 +26,10 @@ export interface Segment {
 export function Bar({ segments, max, variant = '' }: { segments: Segment[]; max?: number; variant?: '' | 'thin' | 'hair' }) {
   const used = segments.reduce((n, s) => n + Math.max(0, s.value), 0)
   const rest = max !== undefined ? Math.max(0, max - used) : 0
-  return <div className={`bar ${variant}`} aria-hidden="true">
+  return <span className={`bar ${variant}`} aria-hidden="true">
     {segments.filter(s => s.value > 0).map((s, i) => <span key={i} className={s.className} style={{ flex: `${s.value} 1 0` }} />)}
     {rest > 0 && <span className="seg-empty" style={{ flex: `${rest} 1 0` }} />}
-  </div>
+  </span>
 }
 
 export function Swatch({ className }: { className: string }) {

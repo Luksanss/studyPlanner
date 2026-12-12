@@ -5,8 +5,8 @@ import { repeatingCodes, type Enrollment, type StudyState } from '../src/lib/mod
 import { semesterLoad } from '../src/lib/insights.ts'
 import {
   completedLine, courseFlags, defaultPoolFilter, filterPool, groupNote, groupShortfall, groupStatuses, groupValue,
-  joinCs, matchesQuery, newCatalogueHits, planBanner, poolCounts, poolCourses, poolFlags, roomSemester,
-  searchStudy, semesterCourses, weekNotes, weekParts, weekScale,
+  joinCs, matchesQuery, moreLabel, newCatalogueHits, planBanner, poolCounts, poolCourses, poolFlags, roomSemester,
+  roomLabel, searchStudy, semesterCourses, weekNotes, weekParts, weekScale,
 } from '../src/lib/plan.ts'
 
 function enrollment(code: string, semester: string, grade: string, credits: number, completion = 'Z,ZK', assessment = 'Z'): Enrollment {
@@ -97,7 +97,7 @@ test('Czech lists join with commas and "a"', () => {
 test('Banner names the credit shortfall and the missing courses', () => {
   const s = study()
   const banner = planBanner(s)!
-  assert.match(banner.title, /^Plán končí na \d+ z 180 kr\.$/)
+  assert.match(banner.title, /^Plán končí na \d+ ze 180 kr\.$/)
   assert.match(banner.detail, /^Chybí \d+ povinných předmětů\. Chybí 2 povinně volitelné předměty\. Nesplněná je ještě 1 další skupina\.$/, 'core, PV, then English summed up')
   s.settings.targetCredits = 1
   assert.equal(planBanner(s)!.title, 'Plán nesplňuje všechny skupiny předmětů.', 'groups still short')
@@ -115,6 +115,14 @@ test('Room for missing credits: the emptiest semester, never the current or the 
   assert.equal(roomSemester(s), 'B262', 'an empty current semester is never offered')
   s.settings.targetCredits = 1
   assert.equal(roomSemester(s), null, 'nothing missing, no room zone')
+})
+
+test('Room zone label agrees with the number', () => {
+  assert.deepEqual([1, 3, 4, 5, 7, 106].map(roomLabel), [
+    'Místo pro chybějící 1 kr.', 'Místo pro chybějící 3 kr.', 'Místo pro chybějící 4 kr.',
+    'Místo pro chybějících 5 kr.', 'Místo pro chybějících 7 kr.', 'Místo pro chybějících 106 kr.',
+  ])
+  assert.deepEqual([1, 3, 12].map(moreLabel), ['Zobrazit další 1', 'Zobrazit další 3', 'Zobrazit dalších 12'])
 })
 
 test('Week bar: cut at the limit with the rest hatched, on one scale for all columns', () => {

@@ -3,7 +3,7 @@ import { Check, RotateCcw, Search, Upload } from 'lucide-react'
 import { completedCodes, earnedCredits, type StudyState } from '../lib/model'
 import { plural } from '../lib/insights'
 import {
-  completionLabel, filterCounts, filterRows, fromDate, resultRows, semesterNote, semesterSummaries,
+  completionLabel, filterCounts, filterRows, fromDate, resultRows, rowLabel, semesterNote, semesterSummaries, STATUS_LABELS,
   type ResultFilter, type ResultRow, type RowStatus, type SemesterNote, type SemesterSummary,
 } from '../lib/results'
 import { fmt2, RoleChip } from './ui'
@@ -31,12 +31,12 @@ const COLUMNS: { label: string; width: string; className?: string }[] = [
 
 const TONE: Record<SemesterNote['tone'], string> = { blue: 'blue-text', warn: 'warn-text', muted: 'muted' }
 
-const STATUS: Record<RowStatus, { label: string; className: string; icon: ReactNode }> = {
-  'passed': { label: 'splněno', className: 'ok-text', icon: <Check size={13} /> },
-  'failed': { label: 'nesplněno', className: 'bad-text', icon: <RotateCcw size={13} /> },
-  'passed-later': { label: 'později splněno', className: 'muted', icon: <Check size={13} /> },
-  'enrolled': { label: 'zapsáno', className: 'blue-text', icon: <span className="results-dot" aria-hidden="true" /> },
-  'no-result': { label: 'bez výsledku', className: 'muted', icon: null },
+const STATUS: Record<RowStatus, { className: string; icon: ReactNode }> = {
+  'passed': { className: 'ok-text', icon: <Check size={13} /> },
+  'failed': { className: 'bad-text', icon: <RotateCcw size={13} /> },
+  'passed-later': { className: 'muted', icon: <Check size={13} /> },
+  'enrolled': { className: 'blue-text', icon: <span className="results-dot" aria-hidden="true" /> },
+  'no-result': { className: 'muted', icon: null },
 }
 
 export default function ResultsView({ state: s, onImport, onCourse }: {
@@ -133,12 +133,13 @@ function Row({ row, onCourse }: { row: ResultRow; onCourse: (code: string) => vo
   const e = row.enrollment
   const status = STATUS[row.status]
   const open = () => onCourse(e.code)
+  // Enter and Space, like a native button; preventDefault keeps Space from scrolling the page.
   const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
-    if (event.key !== 'Enter') return
+    if (event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
-    open()
+    if (!event.repeat) open()
   }
-  return <tr className="clickable" tabIndex={0} onClick={open} onKeyDown={onKeyDown}>
+  return <tr className="clickable" role="button" tabIndex={0} aria-label={rowLabel(row)} onClick={open} onKeyDown={onKeyDown}>
     <th scope="row">{row.name}</th>
     <td className="results-code">{e.code}</td>
     <td><RoleChip role={e.role} /></td>
@@ -148,7 +149,7 @@ function Row({ row, onCourse }: { row: ResultRow; onCourse: (code: string) => vo
     <td className="c">{e.grade ? <span className={`results-grade ${e.grade === 'F' ? 'bad-text' : ''}`}>{e.grade}</span> : <Dash />}</td>
     <td className="results-nowrap">{e.date || <Dash />}</td>
     <td className="muted results-nowrap">{e.teacher || <Dash />}</td>
-    <td className={status.className}><span className="status">{status.icon}{status.label}</span></td>
+    <td className={status.className}><span className="status">{status.icon}{STATUS_LABELS[row.status]}</span></td>
   </tr>
 }
 

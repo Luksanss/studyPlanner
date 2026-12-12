@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Undo2, X } from 'lucide-react'
 import { activePlan, completedCodes, earnedCredits, moveWarnings, plannedCredits, repeatingCodes, validateState, type Course, type StudyState } from './lib/model'
-import { loadStudy, saveStudy, STORAGE_KEY } from './lib/storage'
+import { exportRaw, exportStudy, loadStudy, saveStudy, STORAGE_KEY } from './lib/storage'
 import { initialState } from './lib/catalogue'
 import { catalogueIsStale, describeChanges, fetchCatalogueUpdate, lookupCourse, syncCatalogue } from './lib/sources'
 import { clearFeedUrls, saveFeedUrls, type FeedUrls } from './lib/feeds'
@@ -53,8 +53,9 @@ export default function App() {
       validateState(next)
       saveStudy(next)
       diskSnapshot.current = localStorage.getItem(STORAGE_KEY)
+      // In recovery mode the in-memory state is only a blank placeholder: never offer it as undo.
+      setUndo(recoveryRequired.current ? null : stateRef.current)
       recoveryRequired.current = false
-      setUndo(stateRef.current)
       stateRef.current = next
       setState(next)
       setToast(message)
@@ -289,6 +290,11 @@ export default function App() {
         onSaveFeeds={saveFeeds}
         onSyncCatalogue={() => syncCatalogueNow(true)}
         onRestore={() => setDialog({ kind: 'import', mode: 'backup' })}
+        onExportBackup={() => {
+          // In recovery mode the readable state is a placeholder; download the stored record as is.
+          if (recoveryRequired.current) { if (!exportRaw()) setError('Uložená data nejsou k dispozici.') }
+          else exportStudy(stateRef.current)
+        }}
         onReset={resetStudy}
       />}
     </Suspense>

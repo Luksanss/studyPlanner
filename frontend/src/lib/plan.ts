@@ -180,7 +180,7 @@ export function planBanner(s: StudyState): { title: string; detail: string } | n
   const rest = short.length - 2
   const more = rest > 0 ? ` ${plural(rest, 'Nesplněná je ještě 1 další skupina.', `Nesplněné jsou ještě ${rest} další skupiny.`, `Nesplněno je ještě ${rest} dalších skupin.`)}` : ''
   return {
-    title: p.missing ? `Plán končí na ${p.total} z ${p.target} kr.` : 'Plán nesplňuje všechny skupiny předmětů.',
+    title: p.missing ? `Plán končí na ${p.total} ${zPrep(p.target)} ${p.target} kr.` : 'Plán nesplňuje všechny skupiny předmětů.',
     detail: short.length ? short.slice(0, 2).join(' ') + more : `Chybí ${p.missing} kr.`,
   }
 }
@@ -202,6 +202,16 @@ export function roomSemester(s: StudyState): string | null {
     }
   }
   return best
+}
+
+/** "Zobrazit další 3", "Zobrazit dalších 12" */
+export function moreLabel(n: number) {
+  return `Zobrazit ${plural(n, 'další', 'další', 'dalších')} ${n}`
+}
+
+/** The orange drop zone: "Místo pro chybějící 3 kr.", "Místo pro chybějících 7 kr." */
+export function roomLabel(missing: number) {
+  return `Místo pro ${plural(missing, 'chybějící', 'chybějící', 'chybějících')} ${missing} kr.`
 }
 
 // ---- Weekly load --------------------------------------------------------------------

@@ -292,7 +292,11 @@ export async function fetchPlan(planId: string): Promise<{ plan: SourcePlan; gen
 }
 
 export async function fetchCourseIndex(): Promise<IndexEntry[]> {
-  return parseCourseIndexEntries(await fetchText('/cs/f3-predmety.html'))
+  const entries = parseCourseIndexEntries(await fetchText('/cs/f3-predmety.html'))
+  // FEL lists ~3,650 courses. None at all means the page changed shape: fail (and so don't cache)
+  // rather than serve 12 hours of empty searches and 404 lookups.
+  if (!entries.length) throw new HttpError(502, 'Bílá kniha course index could not be parsed')
+  return entries
 }
 
 export async function fetchCourse(kosId: string): Promise<{ course: SourceCourse; generatedAt: string | null }> {

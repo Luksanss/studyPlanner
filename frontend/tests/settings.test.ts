@@ -4,7 +4,7 @@ import { initialState } from '../src/lib/catalogue.ts'
 import type { Enrollment } from '../src/lib/model.ts'
 import { parseJsonImport, type ImportPreview } from '../src/lib/imports.ts'
 import {
-  applySettingsDraft, formatNumber, importFileProblem, maskFeedUrl, onboardingResult, parseNumber,
+  applySettingsDraft, formatNumber, importFileProblem, maskFeedUrl, mergeWithResults, onboardingResult, parseNumber,
   previewSemesters, previewStats, sameSettings, semesterCreditsText, settingsDraft, uncheckedCredits,
 } from '../src/lib/settings.ts'
 
@@ -142,4 +142,19 @@ test('Onboarding result: a file without results cannot finish onboarding', () =>
   assert.throws(() => onboardingResult(initialState(), legacy, 'Test'), /studijní výsledky/)
   const empty = parseJsonImport(JSON.stringify(initialState()))
   assert.throws(() => onboardingResult(initialState(), empty, 'Test'), /studijní výsledky/)
+})
+
+test('Import dialog: a backup without results is refused, so the current study is not wiped', () => {
+  const current = initialState()
+  current.enrollments = transcript().enrollments
+  current.official = { credits: 13, average: 2.5, weightedAverage: 2.46, importedAt: null, source: 'synthetic' }
+  const before = JSON.stringify(current)
+  const empty = parseJsonImport(JSON.stringify(initialState()))
+  assert.throws(() => mergeWithResults(current, empty), /záloha neobsahuje žádné studijní výsledky/)
+  assert.equal(JSON.stringify(current), before)
+  const full = parseJsonImport(JSON.stringify(current))
+  assert.equal(mergeWithResults(initialState(), full).enrollments.length, 5)
+  const legacy = parseJsonImport(JSON.stringify({ subjects: [{ name: 'STP', code: 'B0B01STP', credits: 5, type: 'P', semesterId: 2 }], semesterCount: 4 }))
+  assert.equal(mergeWithResults(current, legacy).enrollments.length, 5, 'a V1 plan merges into a study that has results')
+  assert.throws(() => mergeWithResults(initialState(), legacy), /studijní výsledky/)
 })

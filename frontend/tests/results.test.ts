@@ -4,7 +4,7 @@ import { initialState } from '../src/lib/catalogue.ts'
 import type { Enrollment, StudyState } from '../src/lib/model.ts'
 import { timeline } from '../src/lib/insights.ts'
 import {
-  completionLabel, filterCounts, filterRows, fromDate, matchesQuery, resultRows, rowStatus, semesterNote, semesterSummaries,
+  completionLabel, filterCounts, filterRows, fromDate, matchesQuery, resultRows, rowLabel, rowStatus, semesterNote, semesterSummaries,
   type SemesterSummary,
 } from '../src/lib/results.ts'
 
@@ -120,4 +120,11 @@ test('Completion and import date labels', () => {
   assert.equal(fromDate(at(1, 10)), 'z 1. 10. 2026')
   assert.equal(fromDate(at(3, 2)), 'ze 3. 2. 2026')
   assert.equal(fromDate(at(25, 12)), 'z 25. 12. 2026')
+})
+
+test('Row label names the course and carries the result for screen readers', () => {
+  const rows = resultRows(study())
+  const label = (id: string) => rowLabel(rows.find(r => r.enrollment.id === id)!)
+  assert.equal(label('B252:B0B01STP'), 'Statistika a pravděpodobnost, B0B01STP, známka F, nesplněno: otevřít detail')
+  assert.match(label('B261:BAB31GEN'), /^[^,]+, BAB31GEN, zapsáno: otevřít detail$/, 'no grade, no "známka"')
 })

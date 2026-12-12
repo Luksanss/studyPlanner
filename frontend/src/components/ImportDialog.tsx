@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { AlertTriangle, Info } from 'lucide-react'
-import { mergeImport, type ImportPreview } from '../lib/imports'
+import type { ImportPreview } from '../lib/imports'
 import type { StudyState } from '../lib/model'
 import { plural } from '../lib/insights'
-import { currentHistory, type ImportMode } from '../lib/settings'
+import { currentHistory, mergeWithResults, type ImportMode } from '../lib/settings'
 import Modal from './Modal'
 import { KOS_STEPS, PreviewBody, PreviewSource, PrivacyNote, UploadArea, useImportReader } from './ImportSteps'
 import '../styles/settings.css'
@@ -28,7 +28,7 @@ export default function ImportDialog({ state, mode: initialMode = 'pdf', onClose
   function apply() {
     if (!preview) return
     try {
-      onApply(mergeImport(state, preview), preview.kind)
+      onApply(mergeWithResults(state, preview), preview.kind)
     } catch (e) {
       reader.setError(e instanceof Error ? e.message : 'Import se nepodařilo uložit.')
     }
