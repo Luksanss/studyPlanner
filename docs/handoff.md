@@ -39,9 +39,26 @@ Two remote branches matter: `origin/gh-pages` is the built V1 served at
 V1 experiment with an Express `backend/server.js`. That branch was never merged and V2 does
 not depend on it.
 
-The live V2 is still the ChatGPT **Sites** deployment from September 2026 (Sites version 6,
-app commit `0b6b089`, owner-only), configured by `frontend/.openai/hosting.json`. Only ChatGPT
-can deploy there, so it is far behind `main`.
+**Live on Vercel since 2026-12-12:** <https://semester-planner-eta.vercel.app>.
+- Project `luksanss/semester-planner`, linked from `frontend/` with the Vercel CLI. `.vercel/`
+  is git-ignored.
+- Build settings are pinned in `frontend/vercel.json`.
+- Deploy with `cd frontend && npx vercel@69 deploy --prod`; a plain `deploy` gives a preview URL.
+- The CLI login belongs to the user. It expired once and was renewed with
+  `npx vercel@69 login`, a device flow the user approves.
+- The GitHub repo is **not connected**: `vercel link` could not reach it, because the Vercel
+  GitHub app has no access. Pushes therefore don't deploy until the user connects it in the
+  Vercel dashboard (Project → Settings → Git).
+- At the first deploy, `/`, `/api/plan`, `/api/search`, `/api/course`, `/api/kos/status`,
+  `/api/feed` validation and `/api/advisor` (503 without a key) all answered correctly.
+- The first index lookup after a cold start takes about 8 s, because it fetches the 3.9 MB FEL
+  page; later lookups hit the cache.
+
+The old ChatGPT **Sites** deployment from September 2026 (version 6, commit `0b6b089`,
+`frontend/.openai/hosting.json`) still exists and only ChatGPT can change it. The user's real
+data lives in *that* origin's localStorage. The Vercel origin starts empty, so they move by
+uploading the KOS PDF again, or by exporting a JSON backup on Sites and restoring it on Vercel.
+Remove `hosting.json` once the user retires Sites.
 
 Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0.1:5173/>.
 - The same Vite dev server answers `/api/*` through a middleware in `vite.config.js` that loads
@@ -82,20 +99,18 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 
 ## Next action
 
-1. **Deploy to Vercel**, now that the redesign is in (decided 2026-12-12). This needs the user's
-   own account.
-   - In Vercel, import the GitHub repo with **Root Directory `frontend`** and the Vite preset.
-     The `api/` functions are picked up automatically.
-   - `frontend/vercel.json` gives `api/advisor.ts` up to 300 s; check that the plan allows it.
+1. **Finish the Vercel setup** (deployed 2026-12-12; see Working copy state).
+   - The user sets the secrets themselves, then redeploys with `--prod`.
+   - Connecting the GitHub repo is optional; without it, deploys go through the CLI.
+   - `frontend/vercel.json` gives `api/advisor.ts` up to 300 s. The deploy accepted it.
    - Environment variables:
      - `ANTHROPIC_API_KEY`, and **`ADVISOR_ACCESS_TOKEN`**, otherwise anyone with the URL spends
        the user's API credit;
      - `KOSAPI_*`, once FEL access exists.
-   - Not verified yet:
-     - whether Vercel's function build accepts the `.ts` extension in the
-       `api/*.ts` → `../server/*.ts` imports (the Node test runner requires them);
-     - whether a streamed `Response` body works from a Vercel Node function.
-   - Then retire the Sites deployment and `frontend/.openai/hosting.json`.
+   - Verified: Vercel's builder rewrites the `.ts` import extensions to `.js` and the functions
+     run.
+   - Not verified yet: whether a streamed `Response` body works from a Vercel Node function. It
+     can be checked once the advisor has a key.
 2. **Turn the advisor on and check it with real answers.**
    - The user puts `ANTHROPIC_API_KEY` in `frontend/.env.local` and restarts the dev server.
    - Nothing has called Claude live yet: no real answers have been seen, the cache hit rate is
