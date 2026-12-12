@@ -59,7 +59,8 @@ preview. There is no database and no Docker.
 3. **UI redesign from Claude Design.** The user finds the current UI generic and
    "AI-generated". They will design the new one in Claude Design and send it over to
    implement. Do not restyle on your own initiative before that arrives.
-4. **Deploy to Vercel** (decided 2026-12-12). This needs the user's own account. In Vercel,
+4. **Deploy to Vercel, after the redesign** (decided 2026-12-12: hosting on Vercel, but the
+   user wants to deploy only once the Claude Design redesign is in). This needs the user's own account. In Vercel,
    import the GitHub repo with **Root Directory `frontend`** and the Vite preset. The `api/`
    functions are picked up automatically. Bílá kniha and the feeds need no environment
    variables; KOSapi needs the `KOSAPI_*` variables from `frontend/.env.example`. Not verified yet: whether Vercel's function build accepts the `.ts`
