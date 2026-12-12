@@ -11,7 +11,10 @@ function catalogueApi() {
         if (!req.url || !req.url.startsWith('/api/')) return next()
         try {
           const { handleApi } = await server.ssrLoadModule('/server/handlers.ts')
-          const response = await handleApi(new Request(new URL(req.url, 'http://127.0.0.1'), { method: req.method }))
+          const chunks = []
+          for await (const chunk of req) chunks.push(chunk)
+          const body = chunks.length ? Buffer.concat(chunks) : undefined
+          const response = await handleApi(new Request(new URL(req.url, 'http://127.0.0.1'), { method: req.method, headers: { 'content-type': req.headers['content-type'] || '' }, body }))
           res.statusCode = response.status
           response.headers.forEach((value, key) => res.setHeader(key, value))
           res.end(await response.text())

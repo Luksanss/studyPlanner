@@ -70,3 +70,25 @@ export interface SourceResponse<T> {
   fetchedAt: string
   data: T
 }
+
+/** One event from a personal calendar feed (POST /api/feed, server/ics.ts). */
+export interface FeedEvent {
+  uid: string
+  summary: string
+  /** ISO instant. All-day events start at midnight UTC of their date. */
+  start: string
+  end: string | null
+  allDay: boolean
+  location: string
+  description: string
+  categories: string[]
+  /** A FEL course code found in the summary or categories, e.g. "B3B02FY2". */
+  courseCode: string | null
+}
+
+export interface FeedResponse {
+  kind: 'timetable' | 'deadlines'
+  fetchedAt: string
+  events: FeedEvent[]
+}
+

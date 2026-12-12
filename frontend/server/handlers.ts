@@ -4,9 +4,11 @@
 //
 //   GET /api/plan?id=30018325   study plan with groups, roles and every course in full
 //   GET /api/course?code=B0B36DBS  one FEL course by code (for electives outside the plan)
+//   POST /api/feed {kind, url}  the student's HUB timetable or Moodle deadlines (personal iCal)
 
 import type { SourceResponse } from '../src/lib/sourceTypes.ts'
 import { COURSE_CODE, fetchCourse, fetchCourseIndex, fetchPlan, HttpError, PLAN_ID } from './bilakniha.ts'
+import { fetchFeed, isFeedKind } from './feeds.ts'
 
 /** Bílá kniha regenerates once a night, so half a day of caching loses nothing. */
 const TTL_MS = 12 * 60 * 60 * 1000
@@ -39,9 +41,10 @@ function envelope<T>(data: T, generatedAt: string | null): SourceResponse<T> {
 }
 
 export async function handleApi(request: Request): Promise<Response> {
-  if (request.method !== 'GET') return json(405, { error: 'Only GET is supported.' })
   const url = new URL(request.url)
   const route = url.pathname.replace(/\/+$/, '').replace(/^.*\/api\//, '')
+  if (route === 'feed') return handleFeed(request)
+  if (request.method !== 'GET') return json(405, { error: 'Only GET is supported.' })
   try {
     if (route === 'plan') {
       const id = url.searchParams.get('id') || ''
@@ -63,5 +66,22 @@ export async function handleApi(request: Request): Promise<Response> {
     const status = error instanceof HttpError ? error.status : 502
     const message = status === 404 ? 'Bílá kniha tento záznam nemá.' : 'Bílá kniha teď neodpovídá. Zkus to později.'
     return json(status === 400 ? 400 : status === 404 ? 404 : 502, { error: message })
+  }
+}
+
+async function handleFeed(request: Request): Promise<Response> {
+  if (request.method !== 'POST') return json(405, { error: 'Use POST.' })
+  try {
+    const body = await request.text()
+    if (body.length > 4000) return json(413, { error: 'Požadavek je příliš velký.' })
+    const { kind, url } = JSON.parse(body) as { kind?: unknown; url?: unknown }
+    if (!isFeedKind(kind) || typeof url !== 'string') return json(400, { error: 'Chybí druh nebo adresa kalendáře.' })
+    const events = await fetchFeed(kind, url)
+    return json(200, { kind, fetchedAt: new Date().toISOString(), events })
+  } catch (error) {
+    if (error instanceof SyntaxError) return json(400, { error: 'Neplatný požadavek.' })
+    const status = error instanceof HttpError ? error.status : 502
+    const message = error instanceof HttpError ? error.message : 'Kalendář teď neodpovídá. Zkus to později.'
+    return json(status, { error: message })
   }
 }

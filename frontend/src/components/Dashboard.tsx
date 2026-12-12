@@ -1,7 +1,8 @@
 import { ArrowRight, Check, ChevronDown, GraduationCap, RotateCcw, ArrowUpRight, Info } from 'lucide-react'
+import ThisWeek from './ThisWeek'
 import { completedCodes, earnedCredits, plannedCredits, plannedCourses, repeatingCodes, groupProgress, SEMESTERS, PLAN_URL, type StudyState } from '../lib/model'
 export const num = (n: number | null, digits = 0) => n === null ? '—' : new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: digits }).format(n)
-export default function Dashboard({ state: s, onPlan, onCourse, onImport }: { state: StudyState; onPlan: () => void; onCourse: (c: string) => void; onImport: () => void }) {
+export default function Dashboard({ state: s, onPlan, onCourse, onImport, feedVersion }: { state: StudyState; onPlan: () => void; onCourse: (c: string) => void; onImport: () => void; feedVersion: number }) {
   const earned = earnedCredits(s), planned = plannedCredits(s), remaining = Math.max(0, s.settings.targetCredits - earned)
   const repeats = repeatingCodes(s), done = completedCodes(s)
   const percent = Math.min(100, Math.round(earned / s.settings.targetCredits * 100))
@@ -12,6 +13,7 @@ export default function Dashboard({ state: s, onPlan, onCourse, onImport }: { st
       <div className="overall-track" role="progressbar" aria-label="Získané kredity" aria-valuemin={0} aria-valuemax={s.settings.targetCredits} aria-valuenow={Math.min(earned,s.settings.targetCredits)}><span style={{ width: `${percent}%` }} /></div>
       <div className="track-caption"><span>Zbývá {remaining} kreditů</span><span>Cíl: léto 2028</span></div>
     </section>
+    <ThisWeek state={s} version={feedVersion} onCourse={onCourse} />
     <section className="surface upcoming simple-upcoming"><div className="section-title"><h2>Příští čtyři semestry</h2><span className="small muted">{s.settings.workHours} h týdně pro práci</span></div>{SEMESTERS.map(sem => {
       const cs = plannedCourses(s, sem.id)
       return <button className="semester-summary" key={sem.id} onClick={onPlan}><span className={`semester-number ${sem.id === 'B261' ? 'current' : ''}`}>{sem.index}</span><span>{sem.name}{sem.id === 'B272' && <small>Bakalářka a státnice</small>}</span><strong>{cs.reduce((n,c) => n+c.credits,0)}<small> kr.</small></strong><ArrowRight size={15} /></button>
