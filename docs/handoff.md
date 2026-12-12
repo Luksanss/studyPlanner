@@ -132,7 +132,7 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
      drop it if the API rejects the beta.
    - Unmeasured cost estimate: a few cents for a rules question, about 10–40 cents for a course
      recommendation.
-3. **KOSapi access for FEL.** The user is sending the request to Jakub Jirůtka (SVTI FEL,
+4. **KOSapi access for FEL.** The user is sending the request to Jakub Jirůtka (SVTI FEL,
    jirutjak@cvut.cz, the contact on the KOSapi wiki's "KOSapi FEL" section). The email was
    drafted in the 2026-12-12 session; it asks for read-only course instances and the user's
    own enrollments.
@@ -142,7 +142,7 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
      access check (see Safety constraints).
    - The redesign's "vypsáno · 112/150 / zatím nevypsáno / plno" chips on plan cards are the
      first consumer.
-4. **Check the iCal feeds against real links.** When the user pastes their HUB and Moodle URLs
+5. **Check the iCal feeds against real links.** When the user pastes their HUB and Moodle URLs
    in Nastavení → Kalendáře, compare what Přehled → Tento semestr (Dnes, Termíny) and the
    course panel show with the real calendars. Adjust `server/ics.ts` if the real feeds differ
    from the synthetic samples.
