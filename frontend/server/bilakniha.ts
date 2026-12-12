@@ -194,6 +194,34 @@ export function parseCourseXml(xml: string): SourceCourse {
   return parseCourseNode(root)
 }
 
+/** The course texts beyond the annotation, as KOS words them (Czech). Used by the advisor. */
+export interface CourseSyllabus {
+  /** "Požadavky": what the credit and exam require. */
+  requirements: string
+  /** "Osnova": the lecture outline. */
+  lectures: string
+  /** "Osnova cvičení": the seminar and lab outline. */
+  exercises: string
+  /** "Obsah": a free-form content description some courses have. */
+  content: string
+  /** "Literatura" */
+  literature: string
+}
+
+/** The syllabus texts of one course XML. Teachers listed in the same XML are not read. */
+export function parseCourseSyllabus(xml: string): CourseSyllabus {
+  const root = parser.parse(xml).predmet as Node | undefined
+  if (!root || !text(root.kod)) throw new Error('Bílá kniha did not return a course.')
+  const texts = (root.texty || {}) as Node
+  return {
+    requirements: text(texts.pozadavky),
+    lectures: text(texts.osnova),
+    exercises: text(texts.osnova_cv),
+    content: text(texts.obsah),
+    literature: text(texts.literat),
+  }
+}
+
 export interface IndexEntry {
   code: string
   id: string
@@ -271,4 +299,11 @@ export async function fetchCourse(kosId: string): Promise<{ course: SourceCourse
   if (!PLAN_ID.test(kosId)) throw new HttpError(400, 'Invalid course id.')
   const xml = await fetchText(`/api/2012/cs/predmety/predmet${kosId}.xml`)
   return { course: parseCourseXml(xml), generatedAt: generatedAt(xml) }
+}
+
+/** One course with its syllabus texts (the advisor's get_course tool). */
+export async function fetchCourseDetail(kosId: string): Promise<{ course: SourceCourse; syllabus: CourseSyllabus; generatedAt: string | null }> {
+  if (!PLAN_ID.test(kosId)) throw new HttpError(400, 'Invalid course id.')
+  const xml = await fetchText(`/api/2012/cs/predmety/predmet${kosId}.xml`)
+  return { course: parseCourseXml(xml), syllabus: parseCourseSyllabus(xml), generatedAt: generatedAt(xml) }
 }

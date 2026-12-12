@@ -1,0 +1,95 @@
+/* Poradce (components/AdvisorView.tsx). Values follow the design's Advisor board; the base
+   classes (.advisor, .chat, .msg-user, .msg-bot, .cite, .chat-box …) live in index.css. */
+
+.advisor { max-width: 760px; padding: 32px 24px 0; }
+.advisor-head { align-items: center; padding-bottom: 14px; }
+.advisor-head .page-title { margin: 0; }
+.advisor-head .link-btn:disabled { color: var(--faint); cursor: default; }
+.advisor-sources { flex-basis: 100%; margin: 0; }
+.advisor-sources a { font-weight: 500; }
+.advisor .chat { gap: 24px; padding: 24px 0 8px; }
+
+/* ---- Pinned rules and the summary divider ---- */
+.adv-divider { display: flex; align-items: center; gap: 12px; margin-bottom: -14px; font-size: 12px; color: var(--muted); }
+.adv-divider span { flex: 1 1 0; height: 1px; background: var(--line); }
+.adv-pinned { border-radius: 6px; background: #F3F3F0; }
+.adv-pinned summary { list-style: none; cursor: pointer; display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.adv-pinned summary::-webkit-details-marker { display: none; }
+.adv-pinned-text { flex: 1 1 auto; min-width: 0; text-wrap: pretty; }
+.adv-pinned-text strong { font-weight: 600; color: var(--text); }
+.adv-more { flex: none; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; color: var(--blue); }
+.adv-pinned[open] .adv-more svg { transform: rotate(180deg); }
+.adv-pinned-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 14px 14px; font-size: 13.5px; line-height: 1.5; }
+.adv-pinned-body ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.adv-pinned-body li { display: flex; gap: 8px; align-items: flex-start; }
+.adv-pinned-body li > svg { flex: none; margin-top: 3px; color: var(--muted); }
+.adv-pinned-body li.tone-warn > svg { color: var(--orange); }
+.adv-pinned-body li.tone-ok > svg { color: var(--green); }
+.adv-pinned-body .cite { margin-left: 2px; }
+.adv-pinned-label { margin: 4px 0 -6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.adv-pinned-summary { margin: 0; color: var(--muted); white-space: pre-wrap; }
+
+/* Citation chips everywhere in the advisor (index.css styles them inside .msg-bot only). */
+.advisor .cite { font-family: var(--mono); font-size: 11px; color: var(--blue); background: var(--blue-soft); border-radius: 3px; padding: 1px 5px; white-space: nowrap; text-decoration: none; }
+.advisor a.cite:hover { color: var(--blue-hover); background: #E2E8F8; }
+
+/* ---- Empty state ---- */
+.adv-empty { display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.55; color: var(--muted); }
+.adv-empty p { margin: 0; }
+
+/* ---- Messages ---- */
+.adv-user { display: flex; justify-content: flex-end; }
+.advisor .msg-user { margin: 0; max-width: 520px; background: #EDEDE9; text-wrap: pretty; }
+.adv-bot { display: flex; gap: 12px; }
+.adv-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 4px; background: var(--text); }
+.adv-bot-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding-top: 2px; line-height: 1.55; }
+.adv-bot-body > p, .adv-bot-body > ul, .adv-bot-body > ol { margin: 0; text-wrap: pretty; }
+.adv-bot-body > ul, .adv-bot-body > ol { padding-left: 20px; }
+.adv-bot-body li + li { margin-top: 4px; }
+.adv-status { display: flex; align-items: center; gap: 10px; min-height: 22px; font-size: 13px; color: var(--muted); }
+.adv-note { margin: 0; font-size: 12.5px; color: var(--muted); }
+.adv-error { align-items: center; }
+.adv-error > svg { flex: none; color: var(--red); }
+
+/* ---- Quick replies ---- */
+.adv-reply { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--strong-line); background: var(--surface); font-size: 13px; font-weight: 500; color: var(--text); cursor: pointer; }
+.adv-reply:hover { background: var(--hover); }
+
+/* ---- Suggestion cards ---- */
+.adv-bot-body > .adv-suggestions { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.adv-suggestion { display: flex; align-items: flex-start; gap: 12px; padding: 10px 12px 10px 14px; }
+.adv-bot-body .adv-suggestion + .adv-suggestion { margin-top: 0; border-top: 1px solid var(--divider); }
+.adv-suggestion details { flex: 1 1 auto; min-width: 0; }
+.adv-suggestion summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 32px; }
+.adv-suggestion summary::-webkit-details-marker { display: none; }
+.adv-s-name { font-size: 14.5px; font-weight: 600; }
+.adv-s-meta { font-size: 12.5px; color: var(--muted); }
+.adv-s-difficulty { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--text); }
+.adv-dots { display: inline-flex; gap: 3px; }
+.adv-dots span { width: 6px; height: 6px; border-radius: 3px; background: var(--strong-line); }
+.adv-dots span.on { background: currentColor; }
+.adv-s-difficulty.d-easier { color: var(--green); }
+.adv-s-difficulty.d-harder { color: var(--orange); }
+.adv-s-chevron { color: var(--muted); }
+.adv-suggestion details[open] .adv-s-chevron { transform: rotate(180deg); }
+.adv-s-detail { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 4px; }
+.adv-s-detail p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
+.adv-s-detail .adv-s-basis { color: var(--muted); }
+.adv-s-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 2px; }
+.adv-s-detail .adv-s-links { font-size: 12px; color: var(--muted); }
+.adv-s-links a { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+.adv-action-note { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; font-size: 12.5px; color: var(--muted); }
+.adv-action-note.ok { color: var(--green); font-weight: 500; }
+
+/* ---- Input ---- */
+.advisor .chat-input { margin-top: auto; padding: 16px 0 20px; background: var(--bg); }
+.advisor .chat-box { padding: 8px 8px 8px 14px; }
+.advisor .chat-box:focus-within { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.advisor .chat-box textarea { align-self: center; min-height: 0; padding: 6px 0; line-height: 1.5; field-sizing: content; }
+.adv-send { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 4px; border: 0; background: var(--text); color: #fff; cursor: pointer; }
+.adv-send:disabled { opacity: 0.35; cursor: default; }
+.advisor .chat-hint { margin: 0; padding-top: 8px; font-size: 12px; }
+.advisor .adv-privacy { padding-top: 2px; font-size: 11.5px; }
+.adv-privacy .link-btn { font-size: 11.5px; }
+.adv-access { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); font-size: 13px; }
+.adv-access-row { display: flex; gap: 8px; }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Undo2, X } from 'lucide-react'
 import { activePlan, completedCodes, earnedCredits, moveWarnings, plannedCredits, repeatingCodes, validateState, type Course, type StudyState } from './lib/model'
 import { loadStudy, saveStudy, STORAGE_KEY } from './lib/storage'
@@ -20,8 +20,7 @@ const ADVISOR_KEY = 'semester-v2-advisor'
 
 // The two heavier pieces load on demand: the course panel, and the advisor (chat + rules).
 const CoursePanel = lazy(() => import('./components/CoursePanel'))
-const advisorModule = import.meta.glob('./components/AdvisorView.tsx')['./components/AdvisorView.tsx'] as (() => Promise<{ default: ComponentType<{ state: StudyState; onAddToPlan: (code: string, semester: string) => Promise<void> }> }>) | undefined
-const AdvisorView = advisorModule ? lazy(advisorModule) : null
+const AdvisorView = lazy(() => import('./components/AdvisorView'))
 
 type Panel = { kind: 'course'; code: string } | { kind: 'add' } | null
 type Dialog = { kind: 'import'; mode: 'pdf' | 'backup' } | { kind: 'variant' } | { kind: 'move'; code: string; target: string | null; warnings: string[] } | null
@@ -265,8 +264,6 @@ export default function App() {
     />
   }
 
-  const missingScreen = <main className="page"><p className="muted">Tahle obrazovka se ještě dodělává.</p></main>
-
   return <>
     <Header view={view} name={state.settings.name} importedAt={state.official.importedAt} onView={v => { setPoolFilter(undefined); setView(v) }} onImport={() => setDialog({ kind: 'import', mode: 'pdf' })} />
     {error && <div className="error-bar" role="alert"><span>{error}</span><button type="button" className="icon-btn" aria-label="Zavřít" onClick={() => setError('')}><X size={16} /></button></div>}
@@ -284,7 +281,7 @@ export default function App() {
         onSettings={() => setView('settings')}
       />}
       {view === 'results' && <ResultsView state={state} onImport={() => setDialog({ kind: 'import', mode: 'pdf' })} onCourse={(code: string) => setPanel({ kind: 'course', code })} />}
-      {view === 'advisor' && (AdvisorView ? <AdvisorView state={state} onAddToPlan={addToPlan} /> : missingScreen)}
+      {view === 'advisor' && <AdvisorView state={state} onAddToPlan={addToPlan} />}
       {view === 'settings' && <SettingsView
         state={state}
         feeds={feeds}

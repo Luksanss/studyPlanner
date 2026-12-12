@@ -7,11 +7,13 @@
 //   GET /api/search?q=robot      FEL courses by code or name (code, id, name only)
 //   POST /api/feed {kind, url}  the student's HUB timetable or Moodle deadlines (personal iCal)
 //   GET /api/kos/status         whether KOSapi credentials are configured and work (no personal data)
+//   POST /api/advisor           the study advisor chat, streamed as NDJSON (server/advisor.ts)
 
 import type { SourceResponse } from '../src/lib/sourceTypes.ts'
 import { COURSE_CODE, fetchCourse, fetchCourseIndex, fetchPlan, HttpError, PLAN_ID, searchIndex } from './bilakniha.ts'
 import { fetchFeed, isFeedKind } from './feeds.ts'
 import { kosStatus } from './kosapi.ts'
+import { handleAdvisor } from './advisor.ts'
 
 /** Bílá kniha regenerates once a night, so half a day of caching loses nothing. */
 const TTL_MS = 12 * 60 * 60 * 1000
@@ -47,6 +49,7 @@ export async function handleApi(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const route = url.pathname.replace(/\/+$/, '').replace(/^.*\/api\//, '')
   if (route === 'feed') return handleFeed(request)
+  if (route === 'advisor') return handleAdvisor(request, { cached })
   if (request.method !== 'GET') return json(405, { error: 'Only GET is supported.' })
   try {
     if (route === 'kos/status') return json(200, await kosStatus())
