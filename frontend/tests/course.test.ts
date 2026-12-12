@@ -176,7 +176,8 @@ test('Manual form: validated like the old dialog, hours known once entered', () 
 test('Offline fallback uses the bundled data and fills the Anketa link', () => {
   const c = offlineCourse('B0B36DBS')!
   assert.equal(c.name, 'Databázové systémy')
-  assert.match(c.surveyLink, /anketa\.is\.cvut\.cz.*B0B36DBS/)
+  // The bundled data has no offering history, so the link opens the Anketa results overview.
+  assert.equal(c.surveyLink, 'https://anketa.is.cvut.cz/html/anketa-nova/results')
   assert.equal(offlineCourse('XXX123'), null)
 })
 

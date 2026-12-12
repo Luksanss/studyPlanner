@@ -49,6 +49,22 @@ function validateCatalogueFields(c:Course){
 export function migrate(state:StudyState):StudyState{
  const done=new Set(state.migrations??[])
  if(!done.has('limit-unset')){if(state.settings.weekBudget===60)state.settings={...state.settings,weekBudget:null};done.add('limit-unset')}
+ // 'anketa-nova': the first Anketa links (Moodle's old form) led to "Stránka nenalezena".
+ if(!done.has('anketa-nova')){state={...state,courses:state.courses.map(c=>isAutoAnketaLink(c.surveyLink)?{...c,surveyLink:anketaLink(c.code,c.offered)}:c)};done.add('anketa-nova')}
  return {...state,migrations:[...done]}
 }
+
+const ANKETA='https://anketa.is.cvut.cz/html/anketa-nova/results'
+/**
+ * Student evaluation results of a course: the new Anketa app's course page
+ * (/results/semesters/{SEM}/surveys/11/courses/{CODE}; survey 11 is FEL's). Results exist only
+ * once a semester is over, so it points at the last finished semester the course was taught;
+ * without one, at the results overview. Needs a ČVUT login.
+ */
+export function anketaLink(code:string,offered?:string[]){
+ const past=(offered??[]).filter(s=>/^B\d{2}[12]$/.test(s)&&s<SEMESTERS[0].id).sort().reverse()[0]
+ return past?`${ANKETA}/semesters/${past}/surveys/11/courses/${encodeURIComponent(code)}`:ANKETA
+}
+/** A link this app generated (old or new form), as opposed to one the user typed. */
+export function isAutoAnketaLink(url:string){return /^https:\/\/anketa\.is\.cvut\.cz\/html\/anketa(-nova)?\/results(\/semesters\/[^/]*\/surveys\/11\/courses\/[^/]+\/?)?$/.test(url)}
 

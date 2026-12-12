@@ -2,7 +2,7 @@
 // app's Course records. Catalogue fields come from the source. Fields the user owns
 // (self-study estimate, note, survey link, plan placements) are never touched.
 
-import type { Course, Group, Role, StudyState } from './model.ts'
+import { anketaLink, isAutoAnketaLink, type Course, type Group, type Role, type StudyState } from './model.ts'
 import type { SourceCourse, SourcePlan, SourceResponse } from './sourceTypes.ts'
 
 /** BIO 2018, the plan the app's group rules follow (model.ts PLAN_URL). */
@@ -24,13 +24,8 @@ export function kosLink(code: string) {
   return `https://kos.cvut.cz/course-syllabus/${encodeURIComponent(code)}`
 }
 
-/**
- * Student evaluation results for a course, in the form Moodle FEL's course pages link to
- * (survey 11 is FEL's; the empty semester segment opens the latest results). Needs a ČVUT login.
- */
-export function anketaLink(code: string) {
-  return `https://anketa.is.cvut.cz/html/anketa/results/semesters//surveys/11/courses/${encodeURIComponent(code)}/`
-}
+/** Re-exported for callers that build courses; see model.ts. */
+export { anketaLink }
 
 export function planPlacement(plan: SourcePlan | undefined, code: string): { role: Role; group: Group } | null {
   const group = plan?.groups.find(g => g.courseCodes.includes(code))
@@ -69,7 +64,8 @@ export function toCourse(src: SourceCourse, options: { plan?: SourcePlan; existi
     recommendedSemester: plan?.recommendedSemester[src.code],
     offered: src.semesters.length ? src.semesters.slice(0, 6) : undefined,
     kosLink: base.kosLink || kosLink(src.code),
-    surveyLink: base.surveyLink || anketaLink(src.code),
+    // A link the user typed stays; generated ones follow the latest finished semester.
+    surveyLink: !base.surveyLink || isAutoAnketaLink(base.surveyLink) ? anketaLink(src.code, src.semesters) : base.surveyLink,
     syncedAt,
   }
 }

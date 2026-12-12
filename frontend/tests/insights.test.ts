@@ -106,7 +106,7 @@ test('The unconfirmed 60 h limit is cleared once; a 60 set later is kept', () =>
   old.settings.weekBudget = 60
   const once = migrate(old)
   assert.equal(once.settings.weekBudget, null)
-  assert.deepEqual(once.migrations, ['limit-unset'])
+  assert.deepEqual(once.migrations, ['limit-unset', 'anketa-nova'])
   const chosen = { ...once, settings: { ...once.settings, weekBudget: 60 } }
   assert.equal(migrate(chosen).settings.weekBudget, 60)
 })
@@ -119,5 +119,16 @@ test('A final year with only the thesis and a little more is not flagged under t
   const last = yearChecks(s).find(y => y.year === '2027/28')!
   assert.equal(last.finalStretch, true)
   assert.ok(!issues(s).some(i => i.title.startsWith('Rok 2027/28')))
+})
+
+test('Generated Anketa links move to the new app; links the user typed stay', () => {
+  const s = study()
+  delete s.migrations
+  const old = 'https://anketa.is.cvut.cz/html/anketa/results/semesters//surveys/11/courses/B4B33RPZ/'
+  s.courses = s.courses.map(c => c.code === 'B4B33RPZ' ? { ...c, surveyLink: old, offered: ['B261', 'B251', 'B241'] }
+    : c.code === 'B0B01LAGA' ? { ...c, surveyLink: 'https://example.test/moje-anketa' } : c)
+  const after = migrate(s)
+  assert.equal(after.courses.find(c => c.code === 'B4B33RPZ')!.surveyLink, 'https://anketa.is.cvut.cz/html/anketa-nova/results/semesters/B251/surveys/11/courses/B4B33RPZ')
+  assert.equal(after.courses.find(c => c.code === 'B0B01LAGA')!.surveyLink, 'https://example.test/moje-anketa')
 })
 

@@ -402,7 +402,7 @@ export function blankCourse(code: string): Course {
 /** The bundled BIO 2018 data for a code, for when Bílá kniha cannot be reached. */
 export function offlineCourse(code: string): Course | null {
   const hit = CATALOGUE.find(c => c.code === code)
-  return hit ? { ...structuredClone(hit), surveyLink: hit.surveyLink || anketaLink(code) } : null
+  return hit ? { ...structuredClone(hit), surveyLink: hit.surveyLink || anketaLink(code, hit.offered) } : null
 }
 
 /** Where an existing course is: "v zásobníku", "v plánu na Zima 2026/27", "splněný". */
