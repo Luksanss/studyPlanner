@@ -28,7 +28,8 @@ root `.vite/` are leftovers that hold only Vite cache metadata.
 
 ## Working copy state
 
-`main` at `7cdf28c` before this change, in sync with `origin/main`. No other local branches.
+`main` carries the Bílá kniha integration (`cbbada6`, `2caf155`) and is pushed to
+`origin/main`. No other local branches.
 Two remote branches matter: `origin/gh-pages` is the built V1 served at
 <https://luksanss.github.io/studyPlanner/>, and `origin/full-stack` is an abandoned April 2026
 V1 experiment with an Express `backend/server.js`. That branch was never merged and V2 does
@@ -38,30 +39,54 @@ The live V2 is still the ChatGPT **Sites** deployment from September 2026 (Sites
 app commit `0b6b089`, owner-only), configured by `frontend/.openai/hosting.json`. Only ChatGPT
 can deploy there, so it no longer tracks `main`.
 
-Local development has no services: `cd frontend && npm ci && npm run dev` serves
-<http://127.0.0.1:5173/>. There is no backend, database or Docker.
+Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0.1:5173/>,
+and the same Vite dev server also answers `/api/*` (a middleware in `vite.config.js` loads
+`server/handlers.ts`). That needs internet access to bilakniha.cvut.cz. `npm run preview` does
+**not** serve `/api`. In this app, `.claude/launch.json` starts the dev server for the browser
+preview. There is no database and no Docker.
 
 ## Next action
 
-1. **Course data from KOS via API** (started 2026-12-12). Replace the hand-typed catalogue in
-   `frontend/src/lib/catalogue.ts` and the manual course editing with data pulled by course
-   code. Also survey everything else KOS and other ČVUT sources (CourseWare, Bílá kniha,
-   Moodle, timetables, Anketa) can supply, because the user wants as much as possible to come
-   from APIs rather than be typed in.
+1. **Open questions to the user** (asked 2026-12-12, not yet answered): is his study plan
+   really BIO 2018 (he can check it in KOS); should we register a KOSapi app to pull his
+   current-semester enrollments; does he want his HUB timetable and Moodle deadlines pulled
+   in through iCal links. See `docs/data-sources.md` for what each would bring.
 2. **UI redesign from Claude Design.** The user finds the current UI generic and
    "AI-generated". They will design the new one in Claude Design and send it over to
    implement. Do not restyle on your own initiative before that arrives.
-3. **Move hosting to Vercel or Cloudflare** (decided 2026-12-12). This needs the user's own
-   account; nothing is set up yet.
+3. **Deploy to Vercel** (decided 2026-12-12). This needs the user's own account. In Vercel,
+   import the GitHub repo with **Root Directory `frontend`** and the Vite preset. The `api/`
+   functions are picked up automatically and need no environment variables, because Bílá
+   kniha is public. Not verified yet: whether Vercel's function build accepts the `.ts`
+   extension in `api/*.ts` → `../server/handlers.ts` imports, which the Node test runner
+   requires. Check this on the first deploy. Then retire the ChatGPT Sites deployment and
+   `frontend/.openai/hosting.json`.
 
 ## Decisions already settled
 
 - **Commit straight to `main` and push** (user's choice, 2026-12-12). Make small, separate
   commits as work progresses, never one big commit at the end. It is a personal project with
   no review step.
-- **Hosting goes to Vercel or Cloudflare, not GitHub Pages.** KOSapi needs an OAuth client
-  secret, which cannot live in a static bundle, so a serverless function has to hold it.
-  Pages would have allowed only build-time snapshots.
+- **Hosting goes to Vercel, not GitHub Pages.** Bílá kniha and KOSapi both refuse
+  cross-origin browser requests, so a server-side function has to fetch them. KOSapi would
+  also need a client secret, which cannot live in a static bundle. Pages would have allowed
+  only build-time snapshots. Vercel rather than Cloudflare because parsing the 800 kB plan
+  XML would exceed the 10 ms CPU limit of Cloudflare's free Workers.
+- **Course data comes from Bílá kniha, not KOSapi** (2026-12-12). Bílá kniha's XML export is
+  public and regenerated nightly from KOS. It has everything the catalogue needs, including
+  P/PV/V roles, group limits and enrolment conditions, which KOSapi lacks. KOSapi needs a
+  registered OAuth app and returns only Atom XML. It stays an option for semester-specific
+  data and the student's own enrollments. Full comparison: `docs/data-sources.md`.
+- **The catalogue refreshes itself once a day, after load** (`syncCatalogueNow` in `App.tsx`,
+  `syncCatalogue` in `lib/sources.ts`), with undo. The source owns the catalogue fields: name,
+  credits, role, group, season, extent, completion and links. The user owns self-study, notes,
+  survey links and placements, and those are never touched. Compulsory and compulsory-elective
+  plan courses that are missing get added unplaced. Electives (V) come in only through lookup
+  by code. The bundled `CATALOGUE` in `catalogue.ts` remains the offline fallback and the
+  seed for PDF imports.
+- **New Course fields are optional, so `schemaVersion` stays 2.** That covers `completion`,
+  `range`, `nameEn`, `webLink`, `bkLink`, `requisites`, `recommendedSemester`, `offered` and
+  `syncedAt`, plus `StudyState.catalogue`. Old data and backups validate unchanged.
 - **Do not rebuild V2 from scratch.** The redesign changes the look. The data model, import
   and planning logic stay.
 - **Details on demand, but the key numbers stay visible.** The user asked for much less on
@@ -121,6 +146,10 @@ Local development has no services: `cd frontend && npm ci && npm run dev` serves
   onboarding. There is no `onboardingComplete` flag.
 - **V1 migration** maps V1 planning semesters 1–4 to `B261`, `B262`, `B271` and `B272`,
   normalises course codes (including codes taken from KOS URLs) and merges duplicates.
+- **What Bílá kniha corrected in the hand-made catalogue:** the 18 compulsory electives had
+  no extent at all, and `B4B36ZUI` has been a winter course since B261 (it was summer until
+  B252). The thesis `BBAP20` has the extent `12S`, so it now shows 12 seminar hours a week.
+  That is KOS's figure, not real contact teaching. More in `docs/data-sources.md`.
 - **Planning context, September 2026 import** (a snapshot, not seed data): three courses were
   still to be repeated: Fyzika 2 `B3B02FY2`, Elektrická měření `B2B38EMBA` and Statistika a
   pravděpodobnost `B0B01STP`. The carried-over future plan was 20 / 20 / 17 / 20 credits,
@@ -144,7 +173,9 @@ Local development has no services: `cd frontend && npm ci && npm run dev` serves
   with a functional change.
 - No accessibility audit has been done, and drag-and-drop does not work on touch screens.
   `TODO.md` is an old V1 mobile backlog, not the current plan.
-- The live deployment is stale (see Working copy state) until hosting moves.
+- The live deployment is stale (see Working copy state) until hosting moves. Where no `/api`
+  exists (Sites, Pages, `npm run preview`), lookups fail with a message and fall back to the
+  bundled catalogue, and the daily refresh skips silently.
 
 ## Safety constraints
 
@@ -158,6 +189,10 @@ Local development has no services: `cd frontend && npm ci && npm run dev` serves
   transcripts, JSON backups, birth numbers, tokens and the KOSapi client secret. Tests use
   synthetic data. The KOSapi secret belongs only in the server environment (an env var or
   platform secret), never in the bundle or in a committed `.env`.
+- **`/api` must stay a narrow read-only proxy.** It only fetches fixed paths on
+  `bilakniha.cvut.cz` built from validated ids and codes (`PLAN_ID`, `COURSE_CODE` in
+  `server/bilakniha.ts`). Never let a request choose the host or path, and never pass on the
+  teachers' e-mails and staff numbers that the XML contains.
 
 ## Environment traps that have cost time
 

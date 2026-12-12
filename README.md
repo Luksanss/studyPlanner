@@ -34,7 +34,7 @@ PDF se zpracovává v prohlížeči. Rodné číslo z hlavičky se neukládá. I
 - Čtyři budoucí semestry, varianty plánu, opakování a minima skupin P/PV/V.
 - Výchozí práce 20 h týdně, nastavitelné samostudium a výuková hodina. Neznámé hodnoty jsou označené.
 - Lokální ukládání, export/import záloh, vrácení poslední změny a ochrana před přepsáním změn z jiného panelu.
-- Katalog programu a vlastní předměty. Živé KOS API, účty a synchronizace přijdou v dalších iteracích.
+- Údaje o předmětech (kredity, rozsah, zakončení, období, role v plánu, podmínky zápisu) z [Bílé knihy ČVUT](https://bilakniha.cvut.cz), veřejného katalogu generovaného z KOSu. Katalog se sám aktualizuje jednou denně, předmět lze přidat podle kódu. Účty a synchronizace mezi zařízeními přijdou později.
 
 Data patří konkrétní adrese v konkrétním prohlížeči. Publikování aplikace je nesynchronizuje. Nový prohlížeč začíná prázdný a data získá importem.
 
@@ -42,4 +42,4 @@ Předloha pravidel: [BIO 2018](https://intranet.fel.cvut.cz/cz/education/bk/plan
 
 ## Zdrojový kód
 
-`frontend/src/lib`: model, katalog, import, ukládání. `frontend/src/components`: obrazovky a dialogy. Testy obsahují pouze syntetická data. Osobní výpisy a zálohy nepatří do repozitáře.
+`frontend/src/lib`: model, katalog, import, ukládání a napojení na zdroje (`sources.ts`). `frontend/src/components`: obrazovky a dialogy. `frontend/server`: parser Bílé knihy a obsluha `/api/plan` a `/api/course`, kterou používá Vite dev server i Vercel funkce v `frontend/api`. Přehled zdrojů dat: [docs/data-sources.md](docs/data-sources.md). Testy obsahují pouze syntetická data. Osobní výpisy a zálohy nepatří do repozitáře.
