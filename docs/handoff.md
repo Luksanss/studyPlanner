@@ -189,7 +189,7 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   by default, overridable with `ADVISOR_MODEL`).
   - The browser builds a compact context (`lib/advisor.ts`): grades per semester, credits per
     year, the plan, groups, the limit and stated interests. It leaves out the name, teachers and
-    dates. **Grades do go to Anthropic**; the UI says so.
+    dates. **Grades do go to Anthropic.** On 2026-12-13 the user asked to remove the disclaimer and privacy lines under the chat input; only the login hint and the remembered preferences remain there.
   - Tools: catalogue search, a course's syllabus from Bílá kniha, `get_rules`, and suggestion
     cards whose facts come from Bílá kniha, not from the model.
   - Conversations live under `semester-v2-advisor` and never reach backups; a reset clears them.
