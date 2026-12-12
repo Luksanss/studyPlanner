@@ -28,3 +28,6 @@ dist-ssr
 .env
 .env.*
 !.env.example
+
+# Vercel CLI project link (vercel link)
+.vercel
