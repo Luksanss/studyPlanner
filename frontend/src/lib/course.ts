@@ -233,6 +233,54 @@ export function courseLinks(course: Course): CourseLink[] {
   return links.filter(l => l.href)
 }
 
+// ---- Teaching hours the user enters ----------------------------------------------------
+
+/**
+ * Whether KOS's extent gives weekly hours: every part like "2P" or "1,5L". Mirrors parseExtent
+ * in server/bilakniha.ts, so "4s", "2s", "14KP+6KC" and an empty extent do not.
+ */
+export function kosExtentKnown(range?: string) {
+  const raw = (range ?? '').trim()
+  return !!raw && raw.split('+').every(part => /^\d+(?:[.,]\d+)?[PCSLD]$/.test(part.trim()))
+}
+
+/**
+ * A catalogue course whose KOS extent has no weekly hours (BBPROJ4 "4s", English "2s"). Only
+ * for these may the user enter the teaching hours; the daily refresh keeps them (toCourse in
+ * sources.ts). Every other catalogue field stays read-only.
+ */
+export const hoursUserOwned = (course: Course) => !!course.syncedAt && !kosExtentKnown(course.range)
+
+export interface HoursDraft {
+  lectures: string
+  practices: string
+  labs: string
+}
+
+/** Unknown hours start empty, not 0. */
+export function hoursDraft(course: Course): HoursDraft {
+  const hour = (n: number) => (course.hoursKnown === false ? '' : String(n).replace('.', ','))
+  return { lectures: hour(course.lectures), practices: hour(course.practices), labs: hour(course.labs) }
+}
+
+const num = (v: string) => Number(v.trim().replace(',', '.'))
+
+export function hoursProblem(d: HoursDraft) {
+  for (const v of [d.lectures, d.practices, d.labs]) {
+    if (!v.trim()) continue
+    const n = num(v)
+    if (!Number.isFinite(n) || n < 0 || n > 80) return 'Hodiny výuky zadej od 0 do 80 týdně.'
+  }
+  return ''
+}
+
+/** Hours count as known once any of the three is filled in; all three empty means unknown again. */
+export function applyHours(course: Course, d: HoursDraft): Course {
+  const entered = [d.lectures, d.practices, d.labs].some(v => v.trim())
+  const hour = (v: string) => (v.trim() ? num(v) : 0)
+  return { ...course, lectures: hour(d.lectures), practices: hour(d.practices), labs: hour(d.labs), hoursKnown: entered }
+}
+
 // ---- Manual form (courses outside the FEL catalogue) -----------------------------------
 
 export const COMPLETION_OPTIONS: PlacementOption[] = [
@@ -274,20 +322,16 @@ export function roleForGroup(group: Group): Role {
   return 'V'
 }
 
-export interface ManualDraft {
+export interface ManualDraft extends HoursDraft {
   code: string
   name: string
   credits: string
   completion: string
   season: Season
   group: Group
-  lectures: string
-  practices: string
-  labs: string
 }
 
 export function manualDraft(course: Course): ManualDraft {
-  const hour = (n: number) => (course.hoursKnown === false ? '' : String(n).replace('.', ','))
   return {
     code: course.code,
     name: course.name,
@@ -296,13 +340,9 @@ export function manualDraft(course: Course): ManualDraft {
     completion: course.completion ?? '',
     season: course.season,
     group: course.group,
-    lectures: hour(course.lectures),
-    practices: hour(course.practices),
-    labs: hour(course.labs),
+    ...hoursDraft(course),
   }
 }
-
-const num = (v: string) => Number(v.trim().replace(',', '.'))
 
 /** The first problem in the form, or '' when it can be saved. Same limits as the old dialog. */
 export function manualProblem(d: ManualDraft) {
@@ -312,20 +352,13 @@ export function manualProblem(d: ManualDraft) {
   if (!d.credits.trim()) return 'Vyplň kredity.'
   const credits = num(d.credits)
   if (!Number.isInteger(credits) || credits < 0 || credits > 999) return 'Kredity zadej jako celé číslo od 0 do 999.'
-  for (const v of [d.lectures, d.practices, d.labs]) {
-    if (!v.trim()) continue
-    const n = num(v)
-    if (!Number.isFinite(n) || n < 0 || n > 80) return 'Hodiny výuky zadej od 0 do 80 týdně.'
-  }
-  return ''
+  return hoursProblem(d)
 }
 
 /** Applies the form. Teaching hours count as known once any of the three is filled in. */
 export function applyManual(base: Course, d: ManualDraft): Course {
-  const entered = [d.lectures, d.practices, d.labs].some(v => v.trim())
-  const hour = (v: string) => (v.trim() ? num(v) : 0)
   return {
-    ...base,
+    ...applyHours(base, d),
     code: d.code,
     name: d.name.trim(),
     credits: num(d.credits),
@@ -333,10 +366,6 @@ export function applyManual(base: Course, d: ManualDraft): Course {
     season: d.season,
     group: d.group,
     role: roleForGroup(d.group),
-    lectures: hour(d.lectures),
-    practices: hour(d.practices),
-    labs: hour(d.labs),
-    hoursKnown: entered,
   }
 }
 

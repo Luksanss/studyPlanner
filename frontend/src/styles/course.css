@@ -24,6 +24,15 @@
 .prop-note.error { color: var(--red); }
 .range { font-family: var(--mono); font-size: 13px; }
 
+/* Teaching hours entered by hand when KOS has none ("4s") */
+.course-body .prop.wrap { flex-wrap: wrap; row-gap: 2px; }
+.hours-edit { flex-basis: 100%; display: flex; flex-direction: column; gap: 10px; padding-top: 6px; text-align: left; }
+.hours-edit .form-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hours-edit .field > label { font-weight: 500; }
+.hours-edit .input { font-size: 14px; }
+.hours-edit p { margin: 0; }
+.hours-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
 /* Enrolment conditions */
 .req-details summary { justify-content: flex-end; gap: 8px; }
 .req-details .chev { color: var(--muted); flex: none; transition: transform 0.15s; }

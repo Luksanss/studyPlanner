@@ -4,10 +4,11 @@ import { activePlan, cleanCode, isPassed, semesterLabel, type Course, type Study
 import { checkRequisites, seasonMismatch } from '../lib/insights'
 import { kosLink, lookupCourse } from '../lib/sources'
 import {
-  applyManual, attemptState, attemptTooltip, blankCourse, CODE_PATTERN, COMPLETION_OPTIONS, completionText,
-  courseDeadlines, courseHistory, courseLinks, courseMeta, groupOptions, historyLine, historyTitle, isOffCatalogue,
-  lastOfferedText, manualDraft, manualProblem, manualRange, offlineCourse, parseSelfStudy, placementOptions,
-  recommendedText, requisiteSummary, requisiteText, SEASON_OPTIONS, selfStudyInput, whereIs, type ManualDraft,
+  applyHours, applyManual, attemptState, attemptTooltip, blankCourse, CODE_PATTERN, COMPLETION_OPTIONS,
+  completionText, courseDeadlines, courseHistory, courseLinks, courseMeta, groupOptions, historyLine, historyTitle,
+  hoursDraft, hoursProblem, hoursUserOwned, isOffCatalogue, lastOfferedText, manualDraft, manualProblem, manualRange,
+  offlineCourse, parseSelfStudy, placementOptions, recommendedText, requisiteSummary, requisiteText, SEASON_OPTIONS,
+  selfStudyInput, whereIs, type HoursDraft, type ManualDraft,
 } from '../lib/course'
 import type { Feeds } from './useFeeds'
 import Modal from './Modal'
@@ -126,7 +127,7 @@ function CourseDetail({ state: s, course: c, feeds, onClose, onSave, onMove, onR
       : <div className="panel-body course-body">
           <PlacementRow state={s} course={c} passed={passed} onMove={onMove} />
           <SelfStudyRow course={c} onSave={onSave} />
-          <CatalogueRows state={s} course={c} off={off} onEdit={() => setEditing(true)} />
+          <CatalogueRows state={s} course={c} off={off} onEdit={() => setEditing(true)} onSave={onSave} />
           <NoteRow course={c} onSave={onSave} />
           {history.length > 0 && <section className="panel-section" aria-labelledby="course-history">
             <div className="panel-section-head"><h2 id="course-history">{historyTitle(history)}</h2><Src>KOS</Src></div>
@@ -281,16 +282,26 @@ function SelfStudyRow({ course, onSave }: { course: Course; onSave: (course: Cou
   </div>
 }
 
-/** Catalogue-owned rows, read-only with the KOS mark. Shared by the detail and the add preview. */
-function CatalogueRows({ state, course, off, onEdit }: { state: StudyState; course: Course; off: boolean; onEdit?: () => void }) {
+/**
+ * Catalogue-owned rows, read-only with the KOS mark. Shared by the detail and the add preview.
+ * The one exception: when KOS gives no weekly hours ("4s"), the detail lets you enter them.
+ */
+function CatalogueRows({ state, course, off, onEdit, onSave }: {
+  state: StudyState
+  course: Course
+  off: boolean
+  onEdit?: () => void
+  onSave?: (course: Course) => boolean
+}) {
   const mark = off ? null : <Src>KOS</Src>
   const completion = completionText(course.completion)
   const range = off ? manualRange(course) : course.range ?? ''
   const incomplete = off && (course.hoursKnown === false || !completion)
+  const userHours = !off && !!onSave && hoursUserOwned(course)
   const checks = checkRequisites(state, course)
   const summary = requisiteSummary(checks)
   return <>
-    <div className="prop">
+    <div className={`prop ${userHours ? 'top wrap' : ''}`}>
       <span className="label">Zakončení a rozsah</span>
       <div className="value">
         {completion || range
@@ -299,6 +310,7 @@ function CatalogueRows({ state, course, off, onEdit }: { state: StudyState; cour
         {incomplete && onEdit && <button type="button" className="link-btn" onClick={onEdit}>Doplnit</button>}
         {mark}
       </div>
+      {userHours && onSave && <HoursLine course={course} onSave={onSave} />}
     </div>
     {recommendedText(course) && <div className="prop">
       <span className="label">Doporučený sem.</span>
@@ -327,6 +339,83 @@ function CatalogueRows({ state, course, off, onEdit }: { state: StudyState; cour
       </div>
     </div>
   </>
+}
+
+/**
+ * Teaching hours for a catalogue course whose KOS extent has none: "Doplnit hodiny", or the
+ * hours entered by hand (no KOS mark) with "Upravit". Opens a small inline editor.
+ */
+function HoursLine({ course, onSave }: { course: Course; onSave: (course: Course) => boolean }) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState<HoursDraft>(() => hoursDraft(course))
+  const [problem, setProblem] = useState('')
+  const known = course.hoursKnown !== false
+
+  if (!open) {
+    const range = manualRange(course)
+    return <span className="prop-note hours-line">
+      {known && <>ručně <span className="range">{range === '0' ? '0 h' : range}</span><span aria-hidden="true"> · </span></>}
+      <button type="button" className="link-btn" onClick={() => {
+        setDraft(hoursDraft(course))
+        setProblem('')
+        setOpen(true)
+      }}>{known ? 'Upravit' : 'Doplnit hodiny'}</button>
+    </span>
+  }
+
+  function save() {
+    const p = hoursProblem(draft)
+    if (p) {
+      setProblem(p)
+      return
+    }
+    if (onSave(applyHours(course, draft))) setOpen(false)
+    else setProblem('Hodiny se nepodařilo uložit.')
+  }
+
+  const fields = [['lectures', 'Přednášky'], ['practices', 'Cvičení'], ['labs', 'Laboratoře']] as const
+  return <div
+    className="hours-edit"
+    role="group"
+    aria-label="Hodiny výuky týdně"
+    onKeyDown={e => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setOpen(false)
+      } else if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+        e.preventDefault()
+        save()
+      }
+    }}
+  >
+    <div className="form-grid three">
+      {fields.map(([key, label], i) => <div className="field" key={key}>
+        <label htmlFor={`${id}-${key}`}>{label}</label>
+        <input
+          id={`${id}-${key}`}
+          className="input"
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          placeholder="0"
+          autoFocus={i === 0}
+          value={draft[key]}
+          onChange={e => {
+            setDraft(d => ({ ...d, [key]: e.target.value }))
+            setProblem('')
+          }}
+        />
+      </div>)}
+    </div>
+    <p className="hint">KOS rozsah v hodinách týdně neuvádí. Zadej je podle rozvrhu, např. 2P+2C jsou 2 a 2. Když necháš všechna pole prázdná, beru je zase jako neznámé.</p>
+    {problem && <p className="error" role="alert">{problem}</p>}
+    <div className="hours-actions">
+      <button type="button" className="btn" onClick={() => setOpen(false)}>Zrušit</button>
+      <button type="button" className="btn primary" onClick={save}>Uložit</button>
+    </div>
+  </div>
 }
 
 /** The user's own note: "Přidat" opens a textarea, saved on blur; Escape drops the edit. */

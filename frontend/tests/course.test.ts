@@ -4,8 +4,8 @@ import { initialState } from '../src/lib/catalogue.ts'
 import type { Course, Enrollment, StudyState } from '../src/lib/model.ts'
 import { checkRequisites, type RequisiteCheck } from '../src/lib/insights.ts'
 import {
-  applyManual, attemptState, blankCourse, completionText, courseDeadlines, courseHistory, courseLinks, courseMeta,
-  groupOptions, historyLine, historyText, historyTitle, isOffCatalogue, lastOfferedText, manualDraft, manualProblem,
+  applyHours, applyManual, attemptState, blankCourse, completionText, courseDeadlines, courseHistory, courseLinks, courseMeta,
+  groupOptions, historyLine, hoursDraft, hoursProblem, hoursUserOwned, kosExtentKnown, historyText, historyTitle, isOffCatalogue, lastOfferedText, manualDraft, manualProblem,
   manualRange, metaText, offlineCourse, parseSelfStudy, placementOptions, recommendedText, requisiteSummary,
   requisiteText, seasonText, selfStudyInput, webLinkLabel,
 } from '../src/lib/course.ts'
@@ -170,4 +170,27 @@ test('Offline fallback uses the bundled data and fills the Anketa link', () => {
   assert.equal(c.name, 'Databázové systémy')
   assert.match(c.surveyLink, /anketa\.is\.cvut\.cz.*B0B36DBS/)
   assert.equal(offlineCourse('XXX123'), null)
+})
+
+test('Hours by hand: only for catalogue courses whose KOS extent has no weekly hours', () => {
+  assert.deepEqual(['4P+2C', '3P+1L+2C', '2P+1,5L', '12S'].map(kosExtentKnown), [true, true, true, true])
+  assert.deepEqual(['4s', '2s', '14KP+6KC', '', undefined].map(kosExtentKnown), [false, false, false, false, false])
+
+  const s = study()
+  const proj: Course = { ...course(s, 'BBPROJ4'), range: '4s', hoursKnown: false, syncedAt: '2026-12-12T08:00:00Z' }
+  assert.equal(hoursUserOwned(proj), true)
+  assert.equal(hoursUserOwned({ ...proj, range: '2P+2C', hoursKnown: true }), false, 'KOS hours stay read-only')
+  assert.equal(hoursUserOwned({ ...proj, syncedAt: undefined }), false, 'not from the catalogue: the manual form covers it')
+
+  assert.deepEqual(hoursDraft(proj), { lectures: '', practices: '', labs: '' }, 'unknown hours start empty')
+  assert.equal(hoursProblem({ lectures: '2', practices: '1,5', labs: '' }), '')
+  assert.match(hoursProblem({ lectures: '81', practices: '', labs: '' }), /0 do 80/)
+  assert.match(hoursProblem({ lectures: 'x', practices: '', labs: '' }), /0 do 80/)
+
+  const entered = applyHours(proj, { lectures: '', practices: '1,5', labs: '' })
+  assert.deepEqual([entered.lectures, entered.practices, entered.labs, entered.hoursKnown], [0, 1.5, 0, true])
+  assert.equal(entered.range, '4s', 'the KOS extent itself is untouched')
+  assert.deepEqual(hoursDraft(entered), { lectures: '0', practices: '1,5', labs: '0' })
+  assert.equal(hoursUserOwned(entered), true, 'still editable after saving')
+  assert.equal(applyHours(entered, { lectures: '', practices: '', labs: '' }).hoursKnown, false, 'all empty is unknown again')
 })
