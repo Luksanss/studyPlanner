@@ -259,6 +259,10 @@ export function searchIndex(entries: IndexEntry[], query: string, limit = 20): I
   const words = q.split(/\s+/).filter(Boolean)
   const byCode = entries.filter(e => fold(e.code).startsWith(q))
   const byName = entries.filter(e => !fold(e.code).startsWith(q) && words.every(w => fold(e.name).includes(w)))
+  // Name matches: Czech bachelor courses first (B0B…, B3B…, BAB…), then other Czech courses,
+  // then English variants (BE…) and old codes (A…). The index order is alphabetical by name.
+  const rank = (code: string) => (/^BE/.test(code) || /^A/.test(code) ? 2 : /^(B[0-9A-Z]B|BA)/.test(code) ? 0 : 1)
+  byName.sort((a, b) => rank(a.code) - rank(b.code))
   return [...byCode, ...byName].slice(0, limit)
 }
 
