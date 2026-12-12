@@ -219,7 +219,11 @@ export function roomLabel(missing: number) {
 export interface WeekPart {
   value: number
   className: 'seg-teach' | 'seg-work' | 'seg-self' | 'seg-over'
+  /** Hover text when the drawn value is cut at the limit and so differs from the real one. */
+  label?: string
 }
+
+const WEEK_PART_NAMES = { 'seg-teach': 'Výuka', 'seg-work': 'Práce', 'seg-self': 'Samostudium', 'seg-over': 'Přes limit' } as const
 
 /** Teaching, work and self-study; with a limit, cut at it and the rest hatched as over. */
 export function weekParts(load: Load): WeekPart[] {
@@ -233,7 +237,7 @@ export function weekParts(load: Load): WeekPart[] {
   const clipped = parts.map(part => {
     const value = Math.min(part.value, Math.max(0, room))
     room -= part.value
-    return { ...part, value }
+    return value === part.value ? part : { ...part, value, label: `${WEEK_PART_NAMES[part.className]}: ${hours(part.value)} h` }
   })
   return [...clipped, { value: load.over, className: 'seg-over' }]
 }

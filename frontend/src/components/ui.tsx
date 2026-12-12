@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import type { Role } from '../lib/model'
 
 export const ROLE_NAMES: Record<Role, string> = { P: 'Povinný', PV: 'Povinně volitelný', V: 'Volitelný' }
@@ -19,16 +19,60 @@ export function Logo() {
 export interface Segment {
   value: number
   className: string
+  /** Hover text; by default the segment's name from its class plus the value and unit. */
   label?: string
 }
 
-/** A stacked bar. `max` adds an empty tail so several bars can share one scale. */
-export function Bar({ segments, max, variant = '' }: { segments: Segment[]; max?: number; variant?: '' | 'thin' | 'hair' }) {
+const SEGMENT_NAMES: Record<string, string> = {
+  'seg-done': 'Splněno', 'seg-now': 'Probíhá', 'seg-plan': 'V plánu', 'seg-missing': 'Chybí',
+  'seg-teach': 'Výuka', 'seg-work': 'Práce', 'seg-self': 'Samostudium', 'seg-over': 'Přes limit',
+}
+
+function segmentText(s: Segment, unit?: string) {
+  if (s.label) return s.label
+  const name = SEGMENT_NAMES[s.className]
+  return name ? `${name}: ${fmt(s.value)}${unit ? ` ${unit}` : ''}` : null
+}
+
+/**
+ * A stacked bar. `max` adds an empty tail so several bars can share one scale. Hovering (or
+ * tapping) shows what the segment under the pointer is, e.g. "Splněno: 106 kr."; the hit area is
+ * taller than the bar so thin bars are easy to hit. The numbers are always also written next
+ * to the bar, so the bar itself stays hidden from screen readers.
+ */
+export function Bar({ segments, max, variant = '', unit }: { segments: Segment[]; max?: number; variant?: '' | 'thin' | 'hair'; unit?: string }) {
   const used = segments.reduce((n, s) => n + Math.max(0, s.value), 0)
   const rest = max !== undefined ? Math.max(0, max - used) : 0
-  return <span className={`bar ${variant}`} aria-hidden="true">
-    {segments.filter(s => s.value > 0).map((s, i) => <span key={i} className={s.className} style={{ flex: `${s.value} 1 0` }} />)}
-    {rest > 0 && <span className="seg-empty" style={{ flex: `${rest} 1 0` }} />}
+  const visible = segments.filter(s => s.value > 0)
+  const wrap = useRef<HTMLSpanElement>(null)
+  const parts = useRef<(HTMLSpanElement | null)[]>([])
+  const [tip, setTip] = useState<{ index: number; text: string; left: number; align: 'start' | 'center' | 'end' } | null>(null)
+
+  function point(e: PointerEvent<HTMLSpanElement>) {
+    const box = wrap.current?.getBoundingClientRect()
+    if (!box) return
+    const index = parts.current.findIndex(el => {
+      const r = el?.getBoundingClientRect()
+      return r && e.clientX >= r.left && e.clientX <= r.right
+    })
+    const text = index >= 0 ? segmentText(visible[index], unit) : null
+    if (!text) return setTip(null)
+    const r = parts.current[index]!.getBoundingClientRect()
+    const left = r.left + r.width / 2 - box.left
+    setTip({ index, text, left, align: left < 56 ? 'start' : left > box.width - 56 ? 'end' : 'center' })
+  }
+
+  return <span className="bar-wrap" ref={wrap} onPointerMove={point} onPointerDown={point} onPointerLeave={() => setTip(null)}>
+    <span className={`bar ${variant} ${tip ? 'pointing' : ''}`} aria-hidden="true">
+      {visible.map((s, i) => <span
+        key={i}
+        ref={el => { parts.current[i] = el }}
+        className={`${s.className} ${tip?.index === i ? 'active' : ''}`}
+        style={{ flex: `${s.value} 1 0` }}
+      />)}
+      {rest > 0 && <span className="seg-empty" style={{ flex: `${rest} 1 0` }} />}
+    </span>
+    {tip && <span className={`bar-tip ${tip.align}`} style={{ left: tip.align === 'start' ? 0 : tip.align === 'end' ? undefined : tip.left, right: tip.align === 'end' ? 0 : undefined }} aria-hidden="true">{tip.text}</span>}
   </span>
 }
 

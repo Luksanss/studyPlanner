@@ -37,7 +37,7 @@ export default function Overview({ state: s, feeds, onAction, onCourse, onOpenPl
           <div><dt>Zbývá</dt><dd>{Math.max(0, s.settings.targetCredits - earned)} kr.</dd></div>
         </dl>
       </div>
-      <Bar segments={[
+      <Bar unit="kr." segments={[
         { value: p.earned, className: 'seg-done' },
         { value: p.inProgress, className: 'seg-now' },
         { value: p.planned, className: 'seg-plan' },
@@ -90,9 +90,9 @@ export default function Overview({ state: s, feeds, onAction, onCourse, onOpenPl
             <span className="sem-no">{t.number}. sem.</span>
             <span className="sem-name">{t.name}</span>
             <span className="sem-credits">{t.kind === 'past' ? t.earned : t.kind === 'current' && t.enrolled ? t.enrolled : t.planned}<span>{t.kind === 'past' ? `/ ${t.enrolled} kr.` : t.kind === 'current' && t.enrolled ? 'kr. zapsáno' : 'kr. v plánu'}</span></span>
-            <Bar variant="hair" segments={t.kind === 'past'
-              ? [{ value: t.earned, className: 'seg-done' }, { value: t.enrolled - t.earned, className: t.toRepeat ? 'seg-missing' : 'seg-empty' }]
-              : [{ value: total, className: t.kind === 'current' ? 'seg-now' : 'seg-plan' }]} max={Math.max(total, 30)} />
+            <Bar variant="hair" unit="kr." segments={t.kind === 'past'
+              ? [{ value: t.earned, className: 'seg-done' }, { value: t.enrolled - t.earned, className: t.toRepeat ? 'seg-missing' : 'seg-empty', label: t.toRepeat ? `Nesplněno: ${t.enrolled - t.earned} kr.` : undefined }]
+              : [{ value: total, className: t.kind === 'current' ? 'seg-now' : 'seg-plan', label: t.kind === 'current' && t.enrolled ? `Zapsáno: ${total} kr.` : undefined }]} max={Math.max(total, 30)} />
             <span className={`sem-note ${t.toRepeat ? 'warn-text' : t.kind === 'current' ? 'blue-text' : ''}`}>{semesterNote(t)}</span>
           </button>
         })}
@@ -151,7 +151,7 @@ function CurrentCourses({ state: s, courses, enrolled, onCourse, onSettings }: {
           ? <button type="button" className="link-btn" onClick={onSettings}>Nastavit limit</button>
           : load.over > 0 ? <span className="warn-text">o {fmt(load.over)} h přes limit</span> : <span className="ok-text">volno {fmt(load.limit - load.known)} h</span>}
       </div>
-      <Bar variant="thin" max={scale} segments={[
+      <Bar variant="thin" unit="h" max={scale} segments={[
         { value: load.teaching, className: 'seg-teach' },
         { value: load.work, className: 'seg-work' },
         { value: load.selfStudy, className: 'seg-self' },
@@ -237,7 +237,7 @@ function Requirements({ state: s }: { state: StudyState }) {
               const unit = (cr: number, n: number) => [g.credits ? `${cr} kr.` : '', showCount ? `${n} př.` : ''].filter(Boolean).join(' · ')
               return <tr key={g.id}>
                 <td className="name">{g.name}</td>
-                <td className="track-cell"><Bar variant="hair" max={g.credits ? Math.max(g.credits, g.earned + g.planned) : Math.max(g.count, g.passedCount + g.plannedCount, 1)} segments={[{ value: g.credits ? g.earned : g.passedCount, className: 'seg-done' }, { value: g.credits ? g.planned : g.plannedCount, className: 'seg-plan' }]} /></td>
+                <td className="track-cell"><Bar variant="hair" unit={g.credits ? 'kr.' : 'př.'} max={g.credits ? Math.max(g.credits, g.earned + g.planned) : Math.max(g.count, g.passedCount + g.plannedCount, 1)} segments={[{ value: g.credits ? g.earned : g.passedCount, className: 'seg-done' }, { value: g.credits ? g.planned : g.plannedCount, className: 'seg-plan' }]} /></td>
                 <td className="r num">{unit(g.earned, g.passedCount)}</td>
                 <td className="r num">{g.planned || g.plannedCount ? `+${unit(g.planned, g.plannedCount)}` : '—'}</td>
                 <td className="r num">{unit(g.credits, g.count)}</td>

@@ -418,7 +418,7 @@ function Week({ load, scale }: { load: Load; scale: number }) {
       <span className="muted">Týden</span>
       <span className={load.over > 0 ? 'warn-text' : ''}><strong>{fmt(load.known)} h</strong>{rest}</span>
     </div>
-    <Bar variant="thin" max={scale} segments={weekParts(load)} />
+    <Bar variant="thin" unit="h" max={scale} segments={weekParts(load)} />
     {weekNotes(load).map(n => <span key={n.text} className={`week-note ${n.warn ? 'warn-text' : ''}`}>{n.text}</span>)}
   </div>
 }
@@ -437,6 +437,7 @@ function Requirements({ groups, progress: p }: { groups: GroupStatus[]; progress
     <ul className="list">
       <ReqItem
         ok={!p.missing}
+        unit="kr."
         label="Celkem"
         value={`${p.total} / ${p.target} kr.`}
         segments={[
@@ -464,6 +465,7 @@ function GroupItem({ group: g }: { group: GroupStatus }) {
   const planned = credits ? g.planned : g.haveCount - g.passedCount
   return <ReqItem
     ok={g.status !== 'short'}
+    unit={credits ? 'kr.' : 'př.'}
     label={g.name}
     value={groupValue(g)}
     segments={[
@@ -475,14 +477,14 @@ function GroupItem({ group: g }: { group: GroupStatus }) {
   />
 }
 
-function ReqItem({ ok, label, value, segments, note }: { ok: boolean; label: string; value: string; segments: Segment[]; note: string | null }) {
+function ReqItem({ ok, label, value, segments, note, unit }: { ok: boolean; label: string; value: string; segments: Segment[]; note: string | null; unit: string }) {
   return <li className="req-item">
     <div className="top">
       {ok ? <Check size={14} color="#1D6B45" aria-hidden="true" /> : <AlertTriangle size={14} color="#B34A0A" aria-hidden="true" />}
       <span className="label">{label}</span>
       <span className={`val ${ok ? '' : 'warn-text'}`}>{value}</span>
     </div>
-    <Bar variant="hair" segments={segments} />
+    <Bar variant="hair" unit={unit} segments={segments} />
     {note && <span className="note warn-text">{note}</span>}
   </li>
 }
