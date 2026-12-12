@@ -9,10 +9,15 @@ import {
   type AdvisorEvent, type AdvisorStore, type ChatMessage,
 } from '../src/lib/advisor.ts'
 import {
-  advisorConfig, codeLevel, createCatalogue, describeError, echoContent, handleAdvisor, pendingToolUses, runAdvisor, runTool,
+  advisorConfig, chooseBackend, codeLevel, createCatalogue, describeError, NO_CLAUDE_MESSAGE, NO_KEY_MESSAGE, VERCEL_MESSAGE, echoContent, handleAdvisor, pendingToolUses, runAdvisor, runTool,
   TOOLS, validateAdvisorRequest, type AdvisorClient, type Catalogue, type CourseDetail,
 } from '../server/advisor.ts'
 import { parseRules, RULES, ruleTopics, rulesText } from '../server/knowledge/digest.ts'
+import {
+  childEnv, claudeArgs, claudeCandidates, cliModel, createStreamMapper, describeOutcome, findClaudeBinary, runClaudeCodeAdvisor,
+  type ChildLike, type FsLike, type SpawnLike,
+} from '../server/advisor-claude-code.ts'
+import { handleMcpMessage, serveStdio } from '../server/advisor-mcp.ts'
 
 // Synthetic study data only: no real names, grades or transcripts.
 
@@ -188,12 +193,13 @@ test('Validation: shape, roles, sizes, and unknown context keys are dropped', ()
 
 test('HTTP: no key gives a clear 503, wrong method 405, access code 401', async () => {
   const post = (headers: Record<string, string> = {}) => new Request('http://x/api/advisor', { method: 'POST', headers, body: '{}' })
-  const noKey = await handleAdvisor(post(), { env: {} })
+  const noClaude = { find: async () => null }
+  const noKey = await handleAdvisor(post(), { env: {}, claudeCode: noClaude })
   assert.equal(noKey.status, 503)
   const body = await noKey.json() as { error: string; code: string }
   assert.equal(body.code, 'no_key')
   assert.match(body.error, /^Poradce potřebuje ANTHROPIC_API_KEY/)
-  assert.equal((await handleAdvisor(new Request('http://x/api/advisor'), { env: {} })).status, 405)
+  assert.equal((await handleAdvisor(new Request('http://x/api/advisor', { method: 'PUT', body: '{}' }), { env: {} })).status, 405)
   const env = { ANTHROPIC_API_KEY: 'test-key', ADVISOR_ACCESS_TOKEN: 'kod' }
   assert.equal((await handleAdvisor(post(), { env })).status, 401)
   assert.equal((await handleAdvisor(post({ authorization: 'Bearer kod' }), { env })).status, 400, 'past the gate, the empty body is rejected')
@@ -432,4 +438,282 @@ test('HTTP: an API error becomes a Czech error event', async () => {
     console.error = originalError
   }
   assert.equal(describeError(new Error('x'), 'm').code, 'internal')
+})
+
+// ---- Claude Code backend (no live calls: spawn and the file system are mocked) -------------
+
+function fakeFs(executables: string[] = []) {
+  const files = new Map<string, string>()
+  const removed: string[] = []
+  const fs: FsLike = {
+    accessSync(path) { if (!executables.includes(path)) throw new Error('ENOENT') },
+    constants: { X_OK: 1 },
+    mkdirSync() { return undefined },
+    mkdtempSync(prefix) { return `${prefix}test` },
+    writeFileSync(path, data) { files.set(path, data) },
+    rmSync(path) { removed.push(path) },
+    readdirSync() { return [] },
+  }
+  return { fs, files, removed }
+}
+
+type Script = (args: string[], stdin: string) => { lines: string[]; code?: number; hang?: boolean }
+
+function fakeSpawn(script: Script) {
+  const calls: { command: string; args: string[]; cwd: string; env: Record<string, string>; stdin: string; killed: string[] }[] = []
+  const spawn: SpawnLike = (command, args, options) => {
+    const call = { command, args, cwd: options.cwd, env: options.env, stdin: '', killed: [] as string[] }
+    calls.push(call)
+    const out: ((chunk: string) => void)[] = []
+    const closers: ((code: number | null) => void)[] = []
+    const close = (code: number | null) => { for (const f of closers) f(code) }
+    let hanging = false
+    const run = () => {
+      const { lines, code = 0, hang } = script(args, call.stdin)
+      hanging = !!hang
+      // Deliver in awkward chunks to exercise line splitting.
+      const text = lines.map(l => `${l}\n`).join('')
+      for (let i = 0; i < text.length; i += 37) for (const f of out) f(text.slice(i, i + 37))
+      if (!hang) close(code)
+    }
+    return {
+      stdin: { write: (t: string) => { call.stdin += t }, end: () => { queueMicrotask(run) } },
+      stdout: { setEncoding() {}, on: (_e: 'data', l: (chunk: string) => void) => { out.push(l) } },
+      stderr: { setEncoding() {}, on() {} },
+      on(event: string, listener: (arg: never) => void) { if (event === 'close') closers.push(listener as (code: number | null) => void) },
+      kill(signal?: string) { call.killed.push(signal ?? ''); if (hanging) { hanging = false; queueMicrotask(() => close(143)) } return true },
+    } as ChildLike
+  }
+  return { spawn, calls }
+}
+
+const TOOL_NAMES = ['search_catalogue', 'get_course', 'get_rules', 'suggest_courses', 'offer_replies', 'remember_preference'].map(n => `mcp__advisor__${n}`)
+const j = (v: unknown) => JSON.stringify(v)
+const init = (tools = TOOL_NAMES, status = 'connected') => j({ type: 'system', subtype: 'init', tools, mcp_servers: [{ name: 'advisor', status }], model: 'claude-test' })
+const delta = (id: string, text: string) => [
+  j({ type: 'stream_event', event: { type: 'message_start', message: { id } } }),
+  j({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } }),
+  j({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } }),
+]
+const assistant = (id: string, content: unknown[]) => j({ type: 'assistant', message: { id, content }, parent_tool_use_id: null })
+const success = j({ type: 'result', subtype: 'success', is_error: false, result: 'ok', num_turns: 2 })
+
+test('Backend: a key means the API, otherwise local Claude Code, never on Vercel', async () => {
+  let looked = 0
+  const find = (path: string | null) => async () => { looked++; return path }
+  assert.deepEqual(await chooseBackend({ ANTHROPIC_API_KEY: 'k' }, find('/x/claude')), { kind: 'api' })
+  assert.deepEqual(await chooseBackend({}, find('/x/claude')), { kind: 'claude-code', binary: '/x/claude' })
+  assert.deepEqual(await chooseBackend({ ADVISOR_PROVIDER: 'claude-code', ANTHROPIC_API_KEY: 'k' }, find('/x/claude')), { kind: 'claude-code', binary: '/x/claude' })
+  looked = 0
+  const vercel = await chooseBackend({ VERCEL: '1' }, find('/x/claude'))
+  assert.deepEqual(vercel, { kind: 'unavailable', code: 'no_key', error: VERCEL_MESSAGE })
+  assert.deepEqual(await chooseBackend({ VERCEL: '1', ADVISOR_PROVIDER: 'claude-code' }, find('/x/claude')), vercel)
+  assert.equal(looked, 0, 'nothing is looked up on Vercel')
+  const missing = await chooseBackend({}, find(null))
+  assert.equal(missing.kind === 'unavailable' && missing.code, 'no_key')
+  assert.match(missing.kind === 'unavailable' ? missing.error : '', /^Poradce potřebuje ANTHROPIC_API_KEY, nebo lokálně Claude Code/)
+  assert.deepEqual(await chooseBackend({ ADVISOR_PROVIDER: 'claude-code' }, find(null)), { kind: 'unavailable', code: 'no_claude', error: NO_CLAUDE_MESSAGE })
+  assert.deepEqual(await chooseBackend({ ADVISOR_PROVIDER: 'api' }, find('/x/claude')), { kind: 'unavailable', code: 'no_key', error: NO_KEY_MESSAGE })
+})
+
+test('Backend: the binary is found on PATH, in ~/.local/bin, or only at ADVISOR_CLAUDE_PATH', async () => {
+  const { fs } = fakeFs(['/Users/t/.local/bin/claude', '/custom/claude'])
+  assert.equal(await findClaudeBinary({ PATH: '/usr/bin:/bin', HOME: '/Users/t' }, fs), '/Users/t/.local/bin/claude')
+  assert.equal(await findClaudeBinary({ ADVISOR_CLAUDE_PATH: '/custom/claude', HOME: '/Users/t' }, fs), '/custom/claude')
+  assert.equal(await findClaudeBinary({ ADVISOR_CLAUDE_PATH: '/nope/claude', HOME: '/Users/t' }, fs), null, 'an explicit path is not second-guessed')
+  assert.equal(await findClaudeBinary({}, fakeFs().fs), null)
+  assert.deepEqual(claudeCandidates({ PATH: '/a:/b/', HOME: '/h' }).slice(0, 4), ['/a/claude', '/b/claude', '/h/.local/bin/claude', '/h/.claude/local/claude'])
+})
+
+test('Lockdown: only the advisor tools, no settings, no sessions, no secrets in the environment', () => {
+  const args = claudeArgs({ systemPromptFile: '/t/system.md', mcpConfigFile: '/t/mcp.json', stream: true, maxTurns: 10 })
+  const after = (flag: string, n = 1) => args.slice(args.indexOf(flag) + 1, args.indexOf(flag) + 1 + n)
+  assert.equal(args[0], '-p')
+  assert.deepEqual(after('--output-format'), ['stream-json'])
+  assert.ok(args.includes('--verbose') && args.includes('--include-partial-messages'))
+  assert.deepEqual(after('--tools'), [''], 'every built-in tool removed')
+  assert.deepEqual(after('--allowedTools', 6), TOOL_NAMES)
+  assert.ok(['Bash', 'Read', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'NotebookEdit', 'Glob', 'Grep'].every(t => args.includes(t)))
+  assert.deepEqual(after('--permission-mode'), ['dontAsk'])
+  assert.deepEqual(after('--permission-prompts'), ['none'])
+  assert.deepEqual(after('--setting-sources'), [''])
+  assert.deepEqual(after('--mcp-config'), ['/t/mcp.json'])
+  assert.deepEqual(after('--system-prompt-file'), ['/t/system.md'])
+  assert.deepEqual(after('--max-turns'), ['10'])
+  for (const flag of ['--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']) assert.ok(args.includes(flag), flag)
+  for (const flag of ['--dangerously-skip-permissions', '--allow-dangerously-skip-permissions', '--model', '--effort', '--add-dir']) assert.ok(!args.includes(flag), `no ${flag}`)
+  const tuned = claudeArgs({ systemPromptFile: 's', stream: false, maxTurns: 1, ...cliModel({ ADVISOR_MODEL: 'sonnet', ADVISOR_EFFORT: 'low' }) })
+  assert.deepEqual([tuned.slice(tuned.indexOf('--model') + 1)[0], tuned.slice(tuned.indexOf('--effort') + 1)[0]], ['sonnet', 'low'])
+  assert.ok(!tuned.includes('--allowedTools') && !tuned.includes('--mcp-config'), 'the summary run has no tools at all')
+  assert.deepEqual(cliModel({ ADVISOR_MODEL: 'rm -rf /', ADVISOR_EFFORT: 'turbo' }), { model: undefined, effort: undefined })
+
+  const env = childEnv({ HOME: '/h', PATH: '/bin', LANG: 'cs_CZ.UTF-8', ANTHROPIC_API_KEY: 'sk-secret', ANTHROPIC_BASE_URL: 'http://proxy', KOSAPI_CLIENT_SECRET: 's', ADVISOR_ACCESS_TOKEN: 't', CLAUDE_CODE_SIMPLE: '1', VITE_X: 'x' })
+  assert.deepEqual(env, { HOME: '/h', PATH: '/bin', LANG: 'cs_CZ.UTF-8' })
+})
+
+test('Claude Code stream: text, tool status, cards with catalogue facts, buttons and preferences, in order', async () => {
+  const events: AdvisorEvent[] = []
+  const mapper = createStreamMapper(e => events.push(e), fakeCatalogue)
+  const lines = [
+    init(),
+    ...delta('m1', 'Hledám.'),
+    j({ type: 'stream_event', event: { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', name: 'mcp__advisor__suggest_courses' } } }),
+    assistant('m1', [{ type: 'text', text: 'Hledám.' }]),
+    assistant('m1', [{ type: 'tool_use', id: 't1', name: 'mcp__advisor__suggest_courses', input: { semester: 'B262', intro: 'Do léta:', courses: [{ code: 'B0B36DBS', reason: 'r', difficulty: 'easier', difficulty_basis: 'b' }] } }]),
+    j({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'Cards shown' }] } }),
+    ...delta('m2', 'Kolik hodin zvládneš? [[SZŘ čl. 14 odst. 4]]'),
+    assistant('m2', [{ type: 'text', text: 'Kolik hodin zvládneš? [[SZŘ čl. 14 odst. 4]]' }]),
+    assistant('m2', [{ type: 'tool_use', id: 't2', name: 'mcp__advisor__offer_replies', input: { options: ['Asi 5 h', 'Asi 10 h'] } }]),
+    assistant('m2', [{ type: 'tool_use', id: 't3', name: 'mcp__advisor__remember_preference', input: { likes: ['signály'] } }]),
+    j({ type: 'assistant', message: { id: 'sub', content: [{ type: 'text', text: 'subagent text' }] }, parent_tool_use_id: 'x' }),
+    'not json',
+    success,
+  ]
+  for (const l of lines) mapper.line(l)
+  const outcome = await mapper.settle()
+  assert.equal(mapper.violation(), null)
+  assert.deepEqual(outcome, { subtype: 'success', isError: false, text: 'ok' })
+  assert.deepEqual(events.map(e => e.type), ['text', 'status', 'suggestions', 'text', 'replies', 'memory'])
+  assert.deepEqual(events[1], { type: 'status', text: 'Připravuju návrhy předmětů' })
+  const set = (events[2] as Extract<AdvisorEvent, { type: 'suggestions' }>).set
+  assert.deepEqual([set.semester, set.items[0].name, set.items[0].credits, set.items[0].season], ['B262', 'Databázové systémy', 6, 'summer'])
+  assert.equal((events[3] as { text: string }).text, '\n\nKolik hodin zvládneš? [[SZŘ čl. 14 odst. 4]]', 'text after a tool starts a new paragraph, once')
+  assert.deepEqual(events[4], { type: 'replies', options: ['Asi 5 h', 'Asi 10 h'] })
+
+  const noPartials: AdvisorEvent[] = []
+  const plain = createStreamMapper(e => noPartials.push(e), fakeCatalogue)
+  for (const l of [init(), assistant('m1', [{ type: 'text', text: 'Bez streamu.' }]), success]) plain.line(l)
+  await plain.settle()
+  assert.deepEqual(noPartials, [{ type: 'text', text: 'Bez streamu.' }], 'falls back to whole messages')
+})
+
+test('Claude Code stream: any tool beyond the advisor\'s stops the run', () => {
+  const extra = createStreamMapper(() => {}, fakeCatalogue)
+  extra.line(init([...TOOL_NAMES, 'Bash']))
+  assert.match(extra.violation()!, /Bash/)
+  const called = createStreamMapper(() => {}, fakeCatalogue)
+  called.line(init())
+  called.line(assistant('m', [{ type: 'tool_use', id: 't', name: 'Read', input: { file_path: '/etc/hosts' } }]))
+  assert.match(called.violation()!, /Read/)
+  const noServer = createStreamMapper(() => {}, fakeCatalogue)
+  noServer.line(init(TOOL_NAMES, 'failed'))
+  assert.match(noServer.violation()!, /MCP/)
+})
+
+test('Claude Code outcomes become Czech errors', () => {
+  assert.equal(describeOutcome({ subtype: 'success', isError: false, text: 'x' }, 0), null)
+  assert.equal(describeOutcome({ subtype: 'success', isError: true, text: 'Failed to authenticate: OAuth session expired' }, 1)!.code, 'claude_login')
+  assert.equal(describeOutcome({ subtype: 'error_max_turns', isError: true, text: '' }, 1)!.code, 'iterations')
+  assert.equal(describeOutcome(null, 2)!.error, 'Claude Code skončil bez odpovědi (kód 2).')
+  assert.equal(describeOutcome({ subtype: 'success', isError: true, text: '', apiError: 'rate_limit' }, 1)!.code, 'rate_limit')
+})
+
+test('MCP server: initialize, tools/list and tools/call over stdio', async () => {
+  const catalogue = fakeCatalogue
+  const initAnswer = await handleMcpMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, catalogue) as { result: { protocolVersion: string; capabilities: unknown } }
+  assert.equal(initAnswer.result.protocolVersion, '2025-06-18')
+  assert.equal(await handleMcpMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, catalogue), null)
+  const listed = await handleMcpMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, catalogue) as { result: { tools: { name: string; inputSchema: { type: string } }[] } }
+  assert.deepEqual(listed.result.tools.map(t => t.name), TOOL_NAMES.map(n => n.replace('mcp__advisor__', '')))
+  assert.ok(listed.result.tools.every(t => t.inputSchema.type === 'object'))
+  const unknown = await handleMcpMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'Bash', arguments: { command: 'ls' } } }, catalogue) as { error: { code: number } }
+  assert.equal(unknown.error.code, -32602)
+  assert.equal((await handleMcpMessage({ jsonrpc: '2.0', id: 4, method: 'resources/list' }, catalogue) as { error: { code: number } }).error.code, -32601)
+
+  const written: string[] = []
+  let exited = -1
+  const listeners: Record<string, (chunk: string) => void> = {}
+  serveStdio({ stdin: { setEncoding() {}, on: (e, l) => { listeners[e] = l } }, stdout: { write: t => { written.push(t); return true } }, exit: c => { exited = c } }, catalogue)
+  const call = j({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'get_course', arguments: { code: 'B0B36DBS' } } })
+  listeners.data(`${call.slice(0, 20)}`)
+  listeners.data(`${call.slice(20)}\n{broken\n`)
+  listeners.end('')
+  await new Promise(r => setTimeout(r, 10))
+  const answers = written.map(w => JSON.parse(w))
+  assert.equal(answers.find(a => a.id === 5).result.isError, false)
+  assert.match(answers.find(a => a.id === 5).result.content[0].text, /"code":"B0B36DBS"/)
+  assert.equal(answers.find(a => a.id === null).error.code, -32700)
+  assert.equal(exited, 0, 'exits when Claude Code closes stdin')
+})
+
+test('Claude Code run: files in a temp dir, the prompt on stdin, events streamed, temp dir removed', async () => {
+  const { fs, files, removed } = fakeFs()
+  const { spawn, calls } = fakeSpawn(args => args.includes('--mcp-config')
+    ? { lines: [init(), ...delta('m', 'Ano, 40 kr. [[SZŘ čl. 14 odst. 4]]'), assistant('m', [{ type: 'text', text: 'Ano' }]), success] }
+    : { lines: [j({ type: 'result', subtype: 'success', is_error: false, result: 'Nové shrnutí.' })] })
+  const events: AdvisorEvent[] = []
+  const input = validateAdvisorRequest({
+    messages: [{ role: 'user', content: 'Splňuju 40 kreditů za rok?' }],
+    context: ctx(),
+    summary: 'Staré shrnutí.',
+    summarize: { previous: 'Staré shrnutí.', messages: [{ role: 'user', content: 'Ahoj' }, { role: 'assistant', content: 'Čau' }], throughId: 'a1' },
+  })
+  await runClaudeCodeAdvisor(input, {
+    binary: '/x/claude', env: { HOME: '/h', PATH: '/bin', ANTHROPIC_API_KEY: 'sk-never' }, emit: e => events.push(e), catalogue: fakeCatalogue,
+    spawn, fs, tmpdir: '/tmp', nodePath: '/usr/bin/node', mcpScript: '/app/server/advisor-mcp.ts',
+  })
+  assert.deepEqual(events, [{ type: 'text', text: 'Ano, 40 kr. [[SZŘ čl. 14 odst. 4]]' }, { type: 'summary', text: 'Nové shrnutí.', throughId: 'a1' }, { type: 'done', stopReason: 'end_turn' }])
+  assert.equal(calls.length, 2, 'the main run and the summary run')
+  const [main, summary] = calls[0].args.includes('--mcp-config') ? calls : [calls[1], calls[0]]
+  assert.equal(main.command, '/x/claude')
+  assert.equal(main.cwd, '/tmp/poradce-claude-code/work')
+  assert.deepEqual(main.env, { HOME: '/h', PATH: '/bin' })
+  assert.match(main.stdin, /<conversation>\nStudent: Ahoj\n\nPoradce: Čau\n<\/conversation>/)
+  assert.match(main.stdin, /<message>\nSplňuju 40 kreditů za rok\?\n<\/message>$/)
+  const system = files.get('/tmp/poradce-claude-code/run-test/system.md')!
+  assert.match(system, /^You are "Poradce"/)
+  assert.match(system, /\n__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__\n<student_context>/)
+  assert.match(system, /<earlier_conversation_summary>\nStaré shrnutí\./)
+  assert.deepEqual(JSON.parse(files.get('/tmp/poradce-claude-code/run-test/mcp.json')!), {
+    mcpServers: { advisor: { type: 'stdio', command: '/usr/bin/node', args: ['--experimental-strip-types', '--no-warnings', '/app/server/advisor-mcp.ts'] } },
+  })
+  assert.ok(!summary.args.includes('--mcp-config') && summary.args.includes('--strict-mcp-config'))
+  assert.match(summary.stdin, /Dosavadní shrnutí:\nStaré shrnutí\./)
+  assert.deepEqual(removed, ['/tmp/poradce-claude-code/run-test'])
+})
+
+test('Claude Code run: a login failure, a lockdown breach and an abort', async () => {
+  const run = async (script: Script, signal?: AbortSignal) => {
+    const events: AdvisorEvent[] = []
+    const { spawn, calls } = fakeSpawn(script)
+    const input = validateAdvisorRequest({ messages: [{ role: 'user', content: 'x' }], context: ctx() })
+    let thrown: unknown = null
+    await runClaudeCodeAdvisor(input, { binary: '/x/claude', env: {}, emit: e => events.push(e), catalogue: fakeCatalogue, spawn, fs: fakeFs().fs, tmpdir: '/tmp', nodePath: 'node', mcpScript: 'm.ts', signal }).catch(e => { thrown = e })
+    return { events, calls, thrown }
+  }
+  // The shape the CLI really prints when its login has expired (recorded from v2.1.295).
+  const login = await run(() => ({ lines: [
+    init(),
+    j({ type: 'assistant', message: { id: 'x', model: '<synthetic>', content: [{ type: 'text', text: 'Failed to authenticate: OAuth session expired and could not be refreshed' }] }, parent_tool_use_id: null, error: 'authentication_failed', is_api_error_message: true }),
+    j({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate: OAuth session expired and could not be refreshed' }),
+  ], code: 1 }))
+  assert.deepEqual(login.events.map(e => e.type), ['error'], 'the CLI error is not shown as an answer')
+  assert.equal((login.events[0] as { code: string }).code, 'claude_login')
+
+  const breach = await run(() => ({ lines: [init([...TOOL_NAMES, 'Bash'])], hang: true }))
+  assert.deepEqual(breach.calls[0].killed, ['SIGTERM'], 'the child is killed as soon as init shows a foreign tool')
+  assert.equal((breach.events[0] as { code: string }).code, 'lockdown')
+
+  const controller = new AbortController()
+  const pending = run(() => ({ lines: [init()], hang: true }), controller.signal)
+  await new Promise(r => setTimeout(r, 5))
+  controller.abort()
+  const aborted = await pending
+  assert.deepEqual(aborted.calls[0].killed, ['SIGTERM'])
+  assert.ok(aborted.thrown, 'an aborted run ends without events')
+  assert.deepEqual(aborted.events, [])
+})
+
+test('HTTP: Claude Code answers when there is no key, and GET says which backend answers', async () => {
+  const { spawn } = fakeSpawn(args => args[0] === 'auth'
+    ? { lines: [j({ loggedIn: true, authMethod: 'claude.ai' })] }
+    : { lines: [init(), ...delta('m', 'Ahoj!'), success] })
+  const deps = { env: { HOME: '/h' }, catalogue: fakeCatalogue, claudeCode: { find: async () => '/x/claude', spawn, fs: fakeFs().fs, tmpdir: '/tmp', nodePath: 'node', mcpScript: 'm.ts' } }
+  const status = await handleAdvisor(new Request('http://x/api/advisor'), deps)
+  assert.deepEqual(await status.json(), { backend: 'claude-code', loggedIn: true })
+  const response = await handleAdvisor(new Request('http://x/api/advisor', { method: 'POST', body: j({ messages: [{ role: 'user', content: 'Ahoj' }], context: ctx() }) }), deps)
+  assert.equal(response.headers.get('x-advisor-backend'), 'claude-code')
+  assert.deepEqual(parseNdjson(await response.text()).events, [{ type: 'text', text: 'Ahoj!' }, { type: 'done', stopReason: 'end_turn' }])
+  const vercel = await handleAdvisor(new Request('http://x/api/advisor'), { ...deps, env: { VERCEL: '1' } })
+  assert.deepEqual(await vercel.json(), { backend: null, error: VERCEL_MESSAGE, code: 'no_key' })
 })

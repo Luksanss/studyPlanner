@@ -17,6 +17,12 @@ const STARTERS = [
   'Jak náročné bude moje léto?',
 ]
 
+/** GET api/advisor: which backend answers, and whether Claude Code is logged in. */
+interface BackendStatus {
+  backend: 'api' | 'claude-code' | null
+  loggedIn?: boolean | null
+}
+
 function loadStore(): AdvisorStore {
   try {
     return parseStore(localStorage.getItem(ADVISOR_STORAGE_KEY))
@@ -36,6 +42,7 @@ export default function AdvisorView({ state, onAddToPlan }: {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [askAccess, setAskAccess] = useState(false)
+  const [backend, setBackend] = useState<BackendStatus | null>(null)
   const storeRef = useRef(store)
   const abortRef = useRef<AbortController | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -58,6 +65,17 @@ export default function AdvisorView({ state, onAddToPlan }: {
   }, [store])
 
   useEffect(() => () => abortRef.current?.abort(), [])
+
+  // Which backend answers (Claude API or the local Claude Code), for the privacy line.
+  useEffect(() => {
+    const controller = new AbortController()
+    const token = storeRef.current.accessToken
+    fetch('api/advisor', { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: controller.signal })
+      .then(r => (r.ok ? r.json() as Promise<BackendStatus> : null))
+      .then(status => { if (status) setBackend(status) })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
 
   // Follow the conversation: on opening and when a message is added, otherwise only if the reader is
   // already near the bottom. The input is sticky at the page bottom, so scroll the page itself.
@@ -107,6 +125,8 @@ export default function AdvisorView({ state, onAddToPlan }: {
         patchMessage(botId, m => ({ ...m, status: 'error', error: body?.error || fallback, errorCode: body?.code }))
         return
       }
+      const answering = response.headers.get('X-Advisor-Backend')
+      if (answering === 'api' || answering === 'claude-code') setBackend(b => (b?.backend === answering ? b : { backend: answering }))
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
@@ -231,8 +251,15 @@ export default function AdvisorView({ state, onAddToPlan }: {
           : <button type="submit" className="adv-send" aria-label="Odeslat" disabled={!draft.trim()}><ArrowUp size={16} /></button>}
       </form>
       <p className="chat-hint">Poradce se může splést. O zápisu rozhoduje studijní oddělení.</p>
+      {backend?.backend === 'claude-code' && backend.loggedIn === false && <p className="chat-hint adv-login">
+        Claude Code na tvém počítači není přihlášený. V terminálu spusť <code>claude auth login</code> a pak se zeptej znovu.
+      </p>}
       <p className="chat-hint adv-privacy">
-        S každou otázkou se do Claude API posílají tvoje předměty, známky a plán (bez jména).
+        {backend?.backend === 'claude-code'
+          ? 'Odpovídá Claude Code na tvém počítači z tvého předplatného Claude. S každou otázkou mu posílám tvoje předměty, známky a plán (bez jména).'
+          : backend?.backend === 'api'
+            ? 'Odpovídá Claude API (placený klíč). S každou otázkou se do něj posílají tvoje předměty, známky a plán (bez jména).'
+            : 'S každou otázkou se do Claude posílají tvoje předměty, známky a plán (bez jména).'}
         {remembered.length > 0 && <> Pamatuju si: {remembered.join(', ')}. <button type="button" className="link-btn" onClick={() => update(s => ({ ...s, profile: { likes: [], dislikes: [], selfStudyHours: null, notes: [] } }))}>Zapomenout</button></>}
       </p>
     </div>
@@ -315,7 +342,7 @@ function BotMessage({ message: m, state, status, last, busy, onReply, onRetry, o
         <div>{m.error || 'Poradce narazil na chybu.'}</div>
         {m.errorCode === 'unauthorized'
           ? <button type="button" className="btn" onClick={onAccess}>Zadat kód</button>
-          : last && m.errorCode !== 'no_key' && m.errorCode !== 'refusal' && <button type="button" className="btn" disabled={busy} onClick={onRetry}>Zkusit znovu</button>}
+          : last && !['no_key', 'no_claude', 'refusal', 'lockdown'].includes(m.errorCode ?? '') && <button type="button" className="btn" disabled={busy} onClick={onRetry}>Zkusit znovu</button>}
       </div>}
       {last && !busy && m.status === 'done' && !!m.replies?.length && <div className="quick-replies">
         {m.replies.map(r => <button type="button" key={r} className="adv-reply" onClick={() => onReply(r)}>{r}</button>)}

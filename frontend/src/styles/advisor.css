@@ -93,3 +93,5 @@
 .adv-privacy .link-btn { font-size: 11.5px; }
 .adv-access { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); font-size: 13px; }
 .adv-access-row { display: flex; gap: 8px; }
+.advisor .adv-login { padding-top: 6px; color: var(--orange); }
+.adv-login code { font-family: var(--mono); font-size: 11.5px; }

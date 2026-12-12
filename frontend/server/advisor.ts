@@ -7,10 +7,17 @@
 // suggest_courses, offer_replies and remember_preference produce structured output that the
 // chat renders (course cards, answer buttons, remembered interests).
 //
+// Two backends answer the same requests with the same events (see chooseBackend):
+//   - the Claude API with ANTHROPIC_API_KEY (this file), the only one on Vercel;
+//   - without a key, locally, the user's Claude Code CLI on their subscription
+//     (server/advisor-claude-code.ts), with the same tools through server/advisor-mcp.ts.
+//
 // Configuration comes from the environment only (see frontend/.env.example):
-//   ANTHROPIC_API_KEY       required; without it the endpoint answers 503 with a clear message
-//   ADVISOR_MODEL           optional, default claude-opus-5-5
-//   ADVISOR_EFFORT          optional, low | medium | high | xhigh | max, default medium
+//   ANTHROPIC_API_KEY       the API backend; without it and without Claude Code: 503 with a clear message
+//   ADVISOR_PROVIDER        optional, api | claude-code; unset chooses automatically
+//   ADVISOR_CLAUDE_PATH     optional path to the claude binary
+//   ADVISOR_MODEL           optional; API default claude-opus-5-5, Claude Code default its own
+//   ADVISOR_EFFORT          optional, low | medium | high | xhigh | max; API default medium
 //   ADVISOR_ACCESS_TOKEN    optional; when set, requests need "Authorization: Bearer <token>"
 // Neither the key nor the student context is ever logged.
 
@@ -22,6 +29,7 @@ import { SEMESTERS } from '../src/lib/model.ts'
 import type { SourceCourse } from '../src/lib/sourceTypes.ts'
 import { COURSE_CODE, fetchCourseDetail, fetchCourseIndex, searchIndex, type CourseSyllabus, type IndexEntry } from './bilakniha.ts'
 import { ruleTopics, rulesText } from './knowledge/digest.ts'
+import type { ClaudeCodeDeps } from './advisor-claude-code.ts'
 
 type Env = Record<string, string | undefined>
 const processEnv = (): Env => (globalThis as { process?: { env: Env } }).process?.env ?? {}
@@ -48,9 +56,41 @@ export const LIMITS = {
   maxTokens: 16_000,
   toolResultChars: 12_000,
   requestMs: 180_000,
+  /** Claude Code starts a process and an MCP server first, so it gets longer. */
+  cliRequestMs: 300_000,
 } as const
 
 export const NO_KEY_MESSAGE = 'Poradce potřebuje ANTHROPIC_API_KEY. Pro lokální vývoj ho dej do frontend/.env.local a restartuj dev server, na Vercelu ho nastav v Environment Variables.'
+export const VERCEL_MESSAGE = 'Na Vercelu Poradce potřebuje ANTHROPIC_API_KEY v Environment Variables. Bez klíče běží jen lokálně přes Claude Code (npm run dev na tvém počítači).'
+export const NO_BACKEND_MESSAGE = 'Poradce potřebuje ANTHROPIC_API_KEY, nebo lokálně Claude Code (příkaz claude), který jsem nenašel. Klíč dej do frontend/.env.local, případně nastav ADVISOR_CLAUDE_PATH, a restartuj dev server.'
+export const NO_CLAUDE_MESSAGE = 'ADVISOR_PROVIDER=claude-code, ale Claude Code (příkaz claude) jsem nenašel. Nastav ADVISOR_CLAUDE_PATH na cestu k němu.'
+
+export type Backend =
+  | { kind: 'api' }
+  | { kind: 'claude-code'; binary: string }
+  | { kind: 'unavailable'; code: string; error: string }
+
+/** Looks for the claude binary; the module that knows how loads only when it is needed. */
+const findClaude = async (env: Env) => (await import('./advisor-claude-code.ts')).findClaudeBinary(env)
+
+/**
+ * ADVISOR_PROVIDER=api|claude-code forces a backend; otherwise an API key wins, then a local
+ * `claude`. On Vercel (VERCEL set) Claude Code is never used and nothing is looked up on disk.
+ */
+export async function chooseBackend(env: Env, find: (env: Env) => Promise<string | null> = findClaude): Promise<Backend> {
+  const forced = env.ADVISOR_PROVIDER?.trim()
+  const hasKey = !!env.ANTHROPIC_API_KEY?.trim()
+  const onVercel = !!env.VERCEL
+  if (forced === 'api' || (forced !== 'claude-code' && hasKey)) {
+    return hasKey ? { kind: 'api' } : { kind: 'unavailable', code: 'no_key', error: onVercel ? VERCEL_MESSAGE : NO_KEY_MESSAGE }
+  }
+  if (onVercel) return { kind: 'unavailable', code: 'no_key', error: VERCEL_MESSAGE }
+  const binary = await find(env)
+  if (binary) return { kind: 'claude-code', binary }
+  return forced === 'claude-code'
+    ? { kind: 'unavailable', code: 'no_claude', error: NO_CLAUDE_MESSAGE }
+    : { kind: 'unavailable', code: 'no_key', error: NO_BACKEND_MESSAGE }
+}
 
 export interface AdvisorConfig {
   apiKey: string | null
@@ -596,15 +636,30 @@ export interface AdvisorDeps {
   client?: AdvisorClient
   catalogue?: Catalogue
   cached?: Cached
+  /** Claude Code backend overrides for tests: binary lookup, spawn, file system. */
+  claudeCode?: Pick<ClaudeCodeDeps, 'spawn' | 'fs' | 'tmpdir' | 'nodePath' | 'mcpScript'> & { find?: (env: Env) => Promise<string | null> }
 }
 
+/**
+ * POST: one advisor turn, streamed as NDJSON. GET: which backend would answer (and, for
+ * Claude Code, whether it is logged in), for the chat's privacy line. No secrets in either.
+ */
 export async function handleAdvisor(request: Request, deps: AdvisorDeps = {}): Promise<Response> {
-  if (request.method !== 'POST') return json(405, { error: 'Použij POST.' })
-  const config = advisorConfig(deps.env)
+  if (request.method !== 'POST' && request.method !== 'GET') return json(405, { error: 'Použij POST.' })
+  const env = deps.env ?? processEnv()
+  const config = advisorConfig(env)
   if (config.accessToken && !sameSecret(request.headers.get('authorization') ?? '', `Bearer ${config.accessToken}`)) {
     return json(401, { error: 'Poradce na tomhle nasazení chce přístupový kód.', code: 'unauthorized' })
   }
-  if (!config.apiKey && !deps.client) return json(503, { error: NO_KEY_MESSAGE, code: 'no_key' })
+  const backend: Backend = deps.client ? { kind: 'api' } : await chooseBackend(env, deps.claudeCode?.find)
+  // The Claude Code module loads only when that backend answers, so never on Vercel.
+  const claudeCode = backend.kind === 'claude-code' ? await import('./advisor-claude-code.ts') : null
+
+  if (request.method === 'GET') {
+    const loggedIn = backend.kind === 'claude-code' && claudeCode ? await claudeCode.claudeLoggedIn(backend.binary, env, deps.claudeCode?.spawn, request.signal) : null
+    return json(200, backend.kind === 'unavailable' ? { backend: null, error: backend.error, code: backend.code } : { backend: backend.kind, loggedIn })
+  }
+  if (backend.kind === 'unavailable') return json(503, { error: backend.error, code: backend.code })
 
   let input: AdvisorRequest
   try {
@@ -618,10 +673,9 @@ export async function handleAdvisor(request: Request, deps: AdvisorDeps = {}): P
     return json(400, { error: 'Neplatný požadavek.', code: 'bad_request' })
   }
 
-  const client: AdvisorClient = deps.client ?? new Anthropic({ apiKey: config.apiKey!, maxRetries: 2, timeout: 120_000 })
   const catalogue = deps.catalogue ?? createCatalogue(deps.cached)
   const cancel = new AbortController()
-  const timeout = AbortSignal.timeout(LIMITS.requestMs)
+  const timeout = AbortSignal.timeout(backend.kind === 'claude-code' ? LIMITS.cliRequestMs : LIMITS.requestMs)
   const signal = AbortSignal.any([cancel.signal, timeout, ...(request.signal ? [request.signal] : [])])
   const encoder = new TextEncoder()
   let open = true
@@ -632,12 +686,17 @@ export async function handleAdvisor(request: Request, deps: AdvisorDeps = {}): P
         if (open) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
       }
       try {
-        await runAdvisor(input, { client, catalogue, config, emit, signal })
+        if (backend.kind === 'claude-code' && claudeCode) {
+          await claudeCode.runClaudeCodeAdvisor(input, { ...deps.claudeCode, binary: backend.binary, env, emit, catalogue, signal })
+        } else {
+          const client: AdvisorClient = deps.client ?? new Anthropic({ apiKey: config.apiKey!, maxRetries: 2, timeout: 120_000 })
+          await runAdvisor(input, { client, catalogue, config, emit, signal })
+        }
       } catch (error) {
         if (timeout.aborted) emit({ type: 'error', error: 'Odpověď trvala příliš dlouho. Zkus to znovu.', code: 'timeout' })
         else if (!signal.aborted) {
           // Only the error kind is logged; never the request body or the key.
-          console.error('Advisor request failed:', error instanceof Anthropic.APIError ? `${error.constructor.name} ${error.status ?? ''}` : (error as Error)?.name)
+          console.error(`Advisor request failed (${backend.kind}):`, error instanceof Anthropic.APIError ? `${error.constructor.name} ${error.status ?? ''}` : (error as Error)?.name)
           emit({ type: 'error', ...describeError(error, config.model) })
         }
       } finally {
@@ -654,6 +713,6 @@ export async function handleAdvisor(request: Request, deps: AdvisorDeps = {}): P
   })
   return new Response(body, {
     status: 200,
-    headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' },
+    headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no', 'X-Advisor-Backend': backend.kind },
   })
 }
