@@ -1,0 +1,172 @@
+# Handoff
+
+Rewritten 2026-12-12, when the project moved from ChatGPT to Claude Code and onto the shared
+handoff system. The previous handoff (Czech, written by ChatGPT, last updated 2026-09-07) is
+archived verbatim at `docs/archive/handoffs/2026-09-07-chatgpt.md`. Everything in it that is
+still true and not readable from the code has been carried over below.
+
+**Convention.** The current handoff lives at this path and is rewritten in place. This repo
+commits straight to `main`, so there is no merge step: the handoff is archived **at handover,
+in the same commit as the rewrite**. It is copied to `docs/archive/handoffs/<ISO date>.md`,
+with a topical suffix if that date is already taken (e.g. `-kos`, not a number), and this file
+is started fresh. Never leave the live handoff under `docs/archive/handoffs/`; readers are told
+to treat that directory as historical only.
+
+This document records what is **not** obvious from the code or `git log`: decisions and the
+reasoning behind them, findings that were expensive to learn, and the next action.
+
+## The project in one paragraph
+
+A personal semester planner for one student: Lukas, bachelor's programme *Lékařská
+elektronika a bioinformatika* (BIO) at FEL ČVUT, started 2024. He is stretching the
+three-year programme to four years so he can work at least 20 hours a week. Goal: finish in
+summer 2028, with the last semester ideally only the bachelor's thesis and state exams. The
+app joins his real study history (imported from KOS) with planning of the remaining
+semesters. It is used mainly on a laptop. V2 lives in `frontend/` (React 19, TypeScript,
+Vite). `legacy/v1/` is the archived V1: do not edit it. `Semester-planner-nano/` and the
+root `.vite/` are leftovers that hold only Vite cache metadata.
+
+## Working copy state
+
+`main` at `7cdf28c` before this change, in sync with `origin/main`. No other local branches.
+Two remote branches matter: `origin/gh-pages` is the built V1 served at
+<https://luksanss.github.io/studyPlanner/>, and `origin/full-stack` is an abandoned April 2026
+V1 experiment with an Express `backend/server.js`. That branch was never merged and V2 does
+not depend on it.
+
+The live V2 is still the ChatGPT **Sites** deployment from September 2026 (Sites version 6,
+app commit `0b6b089`, owner-only), configured by `frontend/.openai/hosting.json`. Only ChatGPT
+can deploy there, so it no longer tracks `main`.
+
+Local development has no services: `cd frontend && npm ci && npm run dev` serves
+<http://127.0.0.1:5173/>. There is no backend, database or Docker.
+
+## Next action
+
+1. **Course data from KOS via API** (started 2026-12-12). Replace the hand-typed catalogue in
+   `frontend/src/lib/catalogue.ts` and the manual course editing with data pulled by course
+   code. Also survey everything else KOS and other ČVUT sources (CourseWare, Bílá kniha,
+   Moodle, timetables, Anketa) can supply, because the user wants as much as possible to come
+   from APIs rather than be typed in.
+2. **UI redesign from Claude Design.** The user finds the current UI generic and
+   "AI-generated". They will design the new one in Claude Design and send it over to
+   implement. Do not restyle on your own initiative before that arrives.
+3. **Move hosting to Vercel or Cloudflare** (decided 2026-12-12). This needs the user's own
+   account; nothing is set up yet.
+
+## Decisions already settled
+
+- **Commit straight to `main` and push** (user's choice, 2026-12-12). Make small, separate
+  commits as work progresses, never one big commit at the end. It is a personal project with
+  no review step.
+- **Hosting goes to Vercel or Cloudflare, not GitHub Pages.** KOSapi needs an OAuth client
+  secret, which cannot live in a static bundle, so a serverless function has to hold it.
+  Pages would have allowed only build-time snapshots.
+- **Do not rebuild V2 from scratch.** The redesign changes the look. The data model, import
+  and planning logic stay.
+- **Details on demand, but the key numbers stay visible.** The user asked for much less on
+  screen at once. In September 2026 they also said that hiding too much (weekly teaching
+  hours in particular) under "Podrobnosti" went too far. Credits, weekly hours and the
+  P/PV/V role stay on the semester cards. Do not add statistic cards or explanatory text
+  without a reason.
+- **Catalogue data and personal results are separate problems.** Do not assume that one API
+  provides both. Today personal results come only from the KOS PDF transcript.
+- **History and plans are separate.** Moving a course in a plan never changes a real KOS
+  enrollment or grade. A plan (`placements: code → semester | null`) is one variant of the
+  future, and all variants share the same history.
+- **A new PDF import replaces the history snapshot** rather than appending to it. Plans and
+  personal notes are kept.
+- **`weekBudget: 60` is a number ChatGPT invented**, not the user's real capacity. Only "at
+  least 20 hours of work a week" is confirmed. Never present 60 as his free time. A change to
+  an explicit or "not set" value has been proposed but not ordered. It would touch the model,
+  validation, migration and warnings, not just a label.
+- **The BIO 2018 study plan is a template, not a confirmed fact.**
+  [pl30018325](https://intranet.fel.cvut.cz/cz/education/bk/plany/pl30018325.html) supplies the
+  group rules, but nobody has confirmed it is his plan. The `confirmedProgramme` checkbox in
+  settings exists for that.
+- **Single student on purpose.** The programme, the start year and the four future semesters
+  (`B261`, `B262`, `B271`, `B272`) are hard-coded. Generalising waits until there is a
+  decision to serve other students.
+
+## Findings worth keeping
+
+- **Pass and fail rules.** Grades A–E pass. With Z/KZ completion, a Z with no grade can also
+  mean a pass. F and N fail. A completed course's credits count once per code, from the
+  successful enrollment. History keeps failed attempts as well as the later pass, and a
+  course passed later must not still show as needing a repeat (e.g. `B2B31ZEOA`: F in 2025,
+  E in 2026).
+- **0-credit courses are real obligations**, e.g. the two English courses.
+- **The PDF transcript has no P/PV/V role.** The role comes from the catalogue. Courses the
+  catalogue does not know are marked unverified and can be edited.
+- **The PDF parser reads text by column position**, not as one flat string. The grade column
+  must be told apart from the "Uzav." column, which also holds an "A". Wrapped course names
+  are supported. If the transcript has a credit total, the imported credits must match it or
+  the import stops. Scanned/OCR PDFs are not supported. The PDF is parsed only in the
+  browser, and the birth number (rodné číslo) in its header is never stored.
+- **Unknown is not zero.** `selfStudy: null` means the workload is unknown and must never be
+  shown as 0. `hoursKnown: false` marks unverified teaching hours. Teaching hours are
+  converted with `lessonMinutes` (default 45): 16 × 45 min = 12 h. Self-study and work are in
+  ordinary hours.
+- **Group minimums implemented:** compulsory 126 cr / 25 courses; specialist compulsory
+  electives (PV) 14 cr / 3; programming 6 cr / 1; introduction to engineering 4 cr / 1;
+  English 2 courses at 0 cr; thesis 20 cr / 1; 180 cr in total. The programming and
+  introduction PVs do **not** count towards the 14 PV credits. The app does not check full
+  countability, elective maximums or prerequisites, so meeting the minimums is not official
+  confirmation that the programme is complete.
+- **Writes are guarded across tabs.** Before saving, state is validated and compared with the
+  last storage snapshot seen, so a second tab cannot overwrite newer changes. Reset removes
+  only the app's own storage key and has no undo.
+- **Onboarding has no skip.** A name and then a successful PDF import (or a restore of a
+  backup that contains results) are mandatory. Any study with `enrollments.length > 0` skips
+  onboarding. There is no `onboardingComplete` flag.
+- **V1 migration** maps V1 planning semesters 1–4 to `B261`, `B262`, `B271` and `B272`,
+  normalises course codes (including codes taken from KOS URLs) and merges duplicates.
+- **Planning context, September 2026 import** (a snapshot, not seed data): three courses were
+  still to be repeated: Fyzika 2 `B3B02FY2`, Elektrická měření `B2B38EMBA` and Statistika a
+  pravděpodobnost `B0B01STP`. The carried-over future plan was 20 / 20 / 17 / 20 credits,
+  with the last semester only the thesis.
+
+## Working with the user
+
+- Talk to them in Czech, informally, briefly and concretely. Repository docs, including this
+  file, are in English to match the shared handoff skills.
+- They want real behaviour checked in a browser, not only the build.
+- Make ordinary implementation choices yourself. Ask only about real product ambiguities.
+
+## Known gaps
+
+- `npm run lint` lints JS/JSX only, not TS/TSX, so a passing lint proves nothing about V2.
+  `npm run build` (`tsc -b`) is the actual type check.
+- There is no CI (`.github/workflows/` does not exist) and no end-to-end browser tests. The
+  only automated tests are 10 unit tests on synthetic data in `frontend/tests/study.test.ts`.
+- Several source files are extremely compact, with whole components on a handful of long
+  lines (e.g. `CourseDialog.tsx`). Reformat a file only in a commit of its own, never mixed
+  with a functional change.
+- No accessibility audit has been done, and drag-and-drop does not work on touch screens.
+  `TODO.md` is an old V1 mobile backlog, not the current plan.
+- The live deployment is stale (see Working copy state) until hosting moves.
+
+## Safety constraints
+
+- **`npm run deploy` overwrites the public V1 site.** It runs `gh-pages -d dist` against
+  `origin/gh-pages`. It is not how V2 is deployed, and nobody should run it casually.
+- **The user's real data exists only in his browser**, in `localStorage` under the key
+  `semester-v2-study`, separately for each origin. Localhost, Pages and Sites share nothing.
+  Any change to `StudyState` (`schemaVersion: 2`) must migrate that data and never drop it.
+  Test resets on a separate origin, never against his real plan.
+- **Nothing personal goes into the repo, and the repo is public.** That rules out PDF
+  transcripts, JSON backups, birth numbers, tokens and the KOSapi client secret. Tests use
+  synthetic data. The KOSapi secret belongs only in the server environment (an env var or
+  platform secret), never in the bundle or in a committed `.env`.
+
+## Environment traps that have cost time
+
+- Vite runs on `127.0.0.1:5173` with `strictPort: true`. If a leftover dev server is still
+  running, `npm run dev` fails instead of choosing another port.
+- `npm test` relies on Node's built-in TypeScript stripping
+  (`node --experimental-strip-types`), so it needs a current Node.
+- Data is stored per origin, so a fresh origin always opens at onboarding and needs a PDF
+  import or a backup restore.
+- `vite.config.js` sets `base: './'`, and the favicon link is relative with `?v=2`, so the
+  app works under the `/studyPlanner/` subpath and replaces the old cached icon. Keep both if
+  the hosting or `index.html` changes.
