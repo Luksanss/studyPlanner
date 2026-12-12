@@ -34,7 +34,9 @@ PDF se zpracovává v prohlížeči. Rodné číslo z hlavičky se neukládá. I
 - Čtyři budoucí semestry, varianty plánu, opakování a minima skupin P/PV/V.
 - Výchozí práce 20 h týdně, nastavitelné samostudium a výuková hodina. Neznámé hodnoty jsou označené.
 - Lokální ukládání, export/import záloh, vrácení poslední změny a ochrana před přepsáním změn z jiného panelu.
-- Údaje o předmětech (kredity, rozsah, zakončení, období, role v plánu, podmínky zápisu) z [Bílé knihy ČVUT](https://bilakniha.cvut.cz), veřejného katalogu generovaného z KOSu. Katalog se sám aktualizuje jednou denně, předmět lze přidat podle kódu. Účty a synchronizace mezi zařízeními přijdou později.
+- Údaje o předmětech (kredity, rozsah, zakončení, období, role v plánu, podmínky zápisu) z [Bílé knihy ČVUT](https://bilakniha.cvut.cz), veřejného katalogu generovaného z KOSu. Katalog se sám aktualizuje jednou denně, předmět lze přidat podle kódu. U předmětů je odkaz na výsledky Ankety.
+- Volitelně osobní rozvrh z HUB FEL a termíny z Moodle FEL přes iCal odkazy (nastavení → Kalendáře); ukazují se v kartě Tento týden. Odkazy zůstávají jen v prohlížeči, mimo zálohu.
+- Účty a synchronizace mezi zařízeními přijdou později. KOSapi klient je připravený, data z něj čekají na přístup k FEL instanci (`frontend/.env.example`).
 
 Data patří konkrétní adrese v konkrétním prohlížeči. Publikování aplikace je nesynchronizuje. Nový prohlížeč začíná prázdný a data získá importem.
 

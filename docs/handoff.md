@@ -18,18 +18,18 @@ reasoning behind them, findings that were expensive to learn, and the next actio
 ## The project in one paragraph
 
 A personal semester planner for one student: Lukas, bachelor's programme *Lékařská
-elektronika a bioinformatika* (BIO) at FEL ČVUT, started 2024. He is stretching the
-three-year programme to four years so he can work at least 20 hours a week. Goal: finish in
+elektronika a bioinformatika* (BIO) at FEL ČVUT, started 2024. They are stretching the
+three-year programme to four years so they can work at least 20 hours a week. Goal: finish in
 summer 2028, with the last semester ideally only the bachelor's thesis and state exams. The
-app joins his real study history (imported from KOS) with planning of the remaining
+app joins their real study history (imported from KOS) with planning of the remaining
 semesters. It is used mainly on a laptop. V2 lives in `frontend/` (React 19, TypeScript,
 Vite). `legacy/v1/` is the archived V1: do not edit it. `Semester-planner-nano/` and the
 root `.vite/` are leftovers that hold only Vite cache metadata.
 
 ## Working copy state
 
-`main` carries the Bílá kniha integration (`cbbada6`, `2caf155`) and is pushed to
-`origin/main`. No other local branches.
+`main` carries the Bílá kniha catalogue, the Anketa links, the calendar feeds and the KOSapi
+client (all from 2026-12-12) and is pushed to `origin/main`. No other local branches.
 Two remote branches matter: `origin/gh-pages` is the built V1 served at
 <https://luksanss.github.io/studyPlanner/>, and `origin/full-stack` is an abandoned April 2026
 V1 experiment with an Express `backend/server.js`. That branch was never merged and V2 does
@@ -47,17 +47,22 @@ preview. There is no database and no Docker.
 
 ## Next action
 
-1. **Open questions to the user** (asked 2026-12-12, not yet answered): is his study plan
-   really BIO 2018 (he can check it in KOS); should we register a KOSapi app to pull his
-   current-semester enrollments; does he want his HUB timetable and Moodle deadlines pulled
-   in through iCal links. See `docs/data-sources.md` for what each would bring.
-2. **UI redesign from Claude Design.** The user finds the current UI generic and
+1. **KOSapi access for FEL.** The user said on 2026-12-12 that they will arrange it. Because
+   they are at FEL, their data is only in FEL's instance (`api-test.fel.cvut.cz/kosapi/v3`), and
+   access there is requested from SVTI FEL. FIT's self-service registration would give only
+   the catalogue. Once credentials are in `frontend/.env.local`, `GET /api/kos/status` must
+   report `ok: true`. Then write the data endpoints in `server/kosapi.ts` against real
+   responses (see "Ideas not built yet" in `docs/data-sources.md`).
+2. **Check the iCal feeds against real links.** When the user pastes their HUB and Moodle URLs
+   in settings, check what the This week card shows and adjust `server/ics.ts` if the real
+   feeds differ from the synthetic samples.
+3. **UI redesign from Claude Design.** The user finds the current UI generic and
    "AI-generated". They will design the new one in Claude Design and send it over to
    implement. Do not restyle on your own initiative before that arrives.
-3. **Deploy to Vercel** (decided 2026-12-12). This needs the user's own account. In Vercel,
+4. **Deploy to Vercel** (decided 2026-12-12). This needs the user's own account. In Vercel,
    import the GitHub repo with **Root Directory `frontend`** and the Vite preset. The `api/`
-   functions are picked up automatically and need no environment variables, because Bílá
-   kniha is public. Not verified yet: whether Vercel's function build accepts the `.ts`
+   functions are picked up automatically. Bílá kniha and the feeds need no environment
+   variables; KOSapi needs the `KOSAPI_*` variables from `frontend/.env.example`. Not verified yet: whether Vercel's function build accepts the `.ts`
    extension in `api/*.ts` → `../server/handlers.ts` imports, which the Node test runner
    requires. Check this on the first deploy. Then retire the ChatGPT Sites deployment and
    `frontend/.openai/hosting.json`.
@@ -84,6 +89,12 @@ preview. There is no database and no Docker.
   plan courses that are missing get added unplaced. Electives (V) come in only through lookup
   by code. The bundled `CATALOGUE` in `catalogue.ts` remains the offline fallback and the
   seed for PDF imports.
+- **Personal calendar feeds stay out of `StudyState`.** The HUB timetable and Moodle
+  deadline links carry personal tokens, so they live under `semester-v2-feeds` (`lib/feeds.ts`)
+  and never reach backups. `POST /api/feed` fetches only the two allowed endpoints. The
+  This week card on the overview (`components/ThisWeek.tsx`) shows them.
+- **Empty survey links get the Anketa results link** (`anketaLink` in `lib/sources.ts`), in the
+  form Moodle FEL's course pages use. A link the user typed stays.
 - **New Course fields are optional, so `schemaVersion` stays 2.** That covers `completion`,
   `range`, `nameEn`, `webLink`, `bkLink`, `requisites`, `recommendedSemester`, `offered` and
   `syncedAt`, plus `StudyState.catalogue`. Old data and backups validate unchanged.
@@ -102,13 +113,13 @@ preview. There is no database and no Docker.
 - **A new PDF import replaces the history snapshot** rather than appending to it. Plans and
   personal notes are kept.
 - **`weekBudget: 60` is a number ChatGPT invented**, not the user's real capacity. Only "at
-  least 20 hours of work a week" is confirmed. Never present 60 as his free time. A change to
+  least 20 hours of work a week" is confirmed. Never present 60 as their free time. A change to
   an explicit or "not set" value has been proposed but not ordered. It would touch the model,
   validation, migration and warnings, not just a label.
-- **The BIO 2018 study plan is a template, not a confirmed fact.**
-  [pl30018325](https://intranet.fel.cvut.cz/cz/education/bk/plany/pl30018325.html) supplies the
-  group rules, but nobody has confirmed it is his plan. The `confirmedProgramme` checkbox in
-  settings exists for that.
+- **The study plan is BIO 2018** ([pl30018325](https://intranet.fel.cvut.cz/cz/education/bk/plany/pl30018325.html)),
+  confirmed by the user on 2026-12-12. BIO has no 2024 plan; the only other one is 2026. The
+  `confirmedProgramme` checkbox in settings is the user's own local setting. Do not flip it in their
+  data.
 - **Single student on purpose.** The programme, the start year and the four future semesters
   (`B261`, `B262`, `B271`, `B272`) are hard-coded. Generalising waits until there is a
   decision to serve other students.
@@ -181,18 +192,23 @@ preview. There is no database and no Docker.
 
 - **`npm run deploy` overwrites the public V1 site.** It runs `gh-pages -d dist` against
   `origin/gh-pages`. It is not how V2 is deployed, and nobody should run it casually.
-- **The user's real data exists only in his browser**, in `localStorage` under the key
+- **The user's real data exists only in their browser**, in `localStorage` under the key
   `semester-v2-study`, separately for each origin. Localhost, Pages and Sites share nothing.
   Any change to `StudyState` (`schemaVersion: 2`) must migrate that data and never drop it.
-  Test resets on a separate origin, never against his real plan.
+  Test resets on a separate origin, never against their real plan.
 - **Nothing personal goes into the repo, and the repo is public.** That rules out PDF
   transcripts, JSON backups, birth numbers, tokens and the KOSapi client secret. Tests use
   synthetic data. The KOSapi secret belongs only in the server environment (an env var or
   platform secret), never in the bundle or in a committed `.env`.
 - **`/api` must stay a narrow read-only proxy.** It only fetches fixed paths on
   `bilakniha.cvut.cz` built from validated ids and codes (`PLAN_ID`, `COURSE_CODE` in
-  `server/bilakniha.ts`). Never let a request choose the host or path, and never pass on the
-  teachers' e-mails and staff numbers that the XML contains.
+  `server/bilakniha.ts`), the two allowed feed endpoints (`checkFeedUrl` in
+  `server/feeds.ts`), and KOSapi on `cvut.cz` (`kosConfig`). Never let a request choose the
+  host or path, and never pass on the teachers' e-mails and staff numbers that the Bílá kniha
+  XML contains.
+- **KOSapi app credentials can read any FEL student's enrollments.** Any endpoint that
+  returns personal KOS data must be gated. It must never take an arbitrary username from the
+  request, because the Vercel URL is public.
 
 ## Environment traps that have cost time
 

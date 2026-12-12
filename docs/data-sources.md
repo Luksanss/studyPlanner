@@ -9,13 +9,13 @@ service that day. Everything else is marked as inferred.
 | Source | What it has | Access | In the app |
 |---|---|---|---|
 | **Bílá kniha** XML | Study plans with groups, P/PV/V roles, credit limits and the recommended path; per course: code, cs/en name, credits, completion, extent, winter/summer, semesters offered, annotation, syllabus, enrolment conditions, website link | Public, no login. No CORS, so it is fetched server-side | **Yes**: `server/bilakniha.ts`, `/api/plan`, `/api/course` |
-| **KOSapi v3** | Course catalogue, study plans with group roles and limits, course instances (capacity, occupancy), parallels with timetable slots, exams, a student's enrolled courses | OAuth 2.0 with a registered app; Atom XML only; no CORS | No, see "KOSapi" below |
+| **KOSapi v3** | Course catalogue, study plans with group roles and limits, course instances (capacity, occupancy), parallels with timetable slots, exams, a student's enrolled courses | OAuth 2.0 with a registered app; Atom XML only; no CORS | Client and credentials check only (`server/kosapi.ts`, `/api/kos/status`); data endpoints wait for FEL access |
 | FEL intranet study plans | The same plans as HTML, plus numeric group min/max credits, department codes, recommended semester per course | Public HTML, CORS allowed only for its own origin | No; Bílá kniha covers it |
 | FEL public timetable (`rozvrhy-ng`) | Parallels, rooms, odd/even weeks, capacity, exam dates for the current semester | Public HTML only; `robots.txt` disallows `*education/rozvrh*` | No |
-| HUB personal timetable | The student's own timetable as iCal (`hub.fel.cvut.cz/security-gateway/api/timetable/my?token=…`) | A personal token URL the student copies | No (candidate) |
-| Moodle FEL | Public course info page per code (`moodle.fel.cvut.cz/courses/{CODE}`); personal courses and deadlines | Info page is public HTML; personal data needs SSO; the faculty says user data is not publicly accessible | No; a deadline feed would use the student's own Moodle calendar iCal export (inferred) |
+| HUB personal timetable | The student's own timetable as iCal (`hub.fel.cvut.cz/security-gateway/api/timetable/my?token=…`) | A personal token URL the student copies | **Yes**: `POST /api/feed`, the This week card |
+| Moodle FEL | Public course info page per code (`moodle.fel.cvut.cz/courses/{CODE}`); personal courses and deadlines | Info page is public HTML; personal data needs SSO; the faculty says user data is not publicly accessible | **Deadlines yes**: the student's own calendar export URL (`calendar/export_execute.php`) through `POST /api/feed` |
 | CourseWare (`cw.fel.cvut.cz`) | Course pages, grading rules, assignments | Every automated request gets a bot check (HTTP 402); `robots.txt` disallows the DokuWiki APIs and exports | Link only (Bílá kniha's website field often points here) |
-| Anketa (`anketa.is.cvut.cz`) | Student course evaluations | Login required | Link only (not yet built) |
+| Anketa (`anketa.is.cvut.cz`) | Student course evaluations | Login required | **Link**: `anketaLink` in `lib/sources.ts`, in the form Moodle FEL uses (`…/results/semesters//surveys/11/courses/{CODE}/`) |
 | `kos.cvut.cz/rest/api` | The new KOS web app's backend | Login required (Microsoft Entra ID) | No |
 | Sirius, usermap, data.cvut.cz | FIT timetables (archived 2022), staff profiles, internal BI | OAuth, login, or Microsoft login | No |
 
@@ -91,12 +91,24 @@ semester-specific data and the student's own enrollments.
 - **No npm client exists.** Examples: `jotalac/kos-mcp-server` (Kotlin, client_credentials +
   Atom parsing) and the Ruby `kosapi_client` (maintained).
 
+## Personal calendar feeds (used)
+
+- **Neither format has been checked against a real feed yet.** Both feeds were built from the
+  iCalendar standard and synthetic samples, without a real token. The first real HUB and
+  Moodle links will show whether event summaries carry course codes, and whether the HUB feed
+  uses weekly RRULEs or one event per class.
+- **Tokens never travel in a query string.** The client sends the URL in a POST body, and the
+  server fetches only `hub.fel.cvut.cz/security-gateway/api/timetable/…` and
+  `moodle.fel.cvut.cz/calendar/export_execute.php`, redirects included (`checkFeedUrl`).
+- **The links are stored under `semester-v2-feeds`**, outside `StudyState`, so they never reach
+  a backup. A reset clears them.
+
 ## Ideas not built yet
 
-In rough order of value:
-
-1. The personal timetable from a pasted HUB iCal URL.
-2. Moodle deadlines from the student's own calendar iCal URL.
-3. Current-semester enrollments from KOSapi, if an app is registered.
-4. Deep links to Anketa results.
-5. Switching the app's hard-coded group minimums (`GROUPS` in `model.ts`) to the limits the plan reports.
+1. **KOSapi data endpoints**, once FEL access exists: current-semester enrollments, course
+   instances (capacity, occupancy, whether a course is offered next semester), and later
+   parallels and exams. Write them against real responses. Personal endpoints must be gated
+   (e.g. an access key the user types once), because app credentials can read any FEL
+   student's enrollments.
+2. **Group minimums from the plan.** Switch the hard-coded minimums (`GROUPS` in `model.ts`)
+   to the limits the plan reports.
