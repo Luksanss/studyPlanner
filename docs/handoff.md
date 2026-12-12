@@ -111,7 +111,20 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
      run.
    - Not verified yet: whether a streamed `Response` body works from a Vercel Node function. It
      can be checked once the advisor has a key.
-2. **Turn the advisor on and check it with real answers.**
+2. **The advisor runs locally through the user's Claude Code** (decided 2026-12-12: the user
+   doesn't want to pay for the API now).
+   - With no `ANTHROPIC_API_KEY`, `npm run dev` answers Poradce through `claude -p` on the user's
+     Claude subscription (team plan); see `server/advisor-claude-code.ts` and
+     `server/advisor-mcp.ts`.
+   - **Verified live 2026-12-12.** "Splňuju 40 kreditů za rok?" streamed back in 12 s. It
+     called `get_rules`, cited SZŘ čl. 14 odst. 4, 5 and 7, and correctly said the odst. 5
+     exception did not apply.
+   - An isolation check found none of the user's `~/.claude/CLAUDE.md` instructions in the
+     model's context, only the CLI's own environment notes. That is the model's own report.
+   - If the CLI login expires, it needs `claude auth login` in a terminal, a browser flow that
+     ends with pasting a code. The desktop app's sign-in is separate.
+   - On Vercel the advisor still needs an API key (point 3).
+3. **API key, when the user wants the advisor on the website.**
    - The user puts `ANTHROPIC_API_KEY` in `frontend/.env.local` and restarts the dev server.
    - Nothing has called Claude live yet: no real answers have been seen, the cache hit rate is
      unknown, and the stop button has not been tried against a real stream. Neither has the
