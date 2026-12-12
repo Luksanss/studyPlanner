@@ -22,6 +22,17 @@ export function plural(n: number, one: string, few: string, many: string) {
   return n === 1 ? one : n >= 2 && n <= 4 ? few : many
 }
 
+/**
+ * Czech "z" / "ze" before a number, decided by how the number is spoken: "ze 3", "ze 14",
+ * "ze 126" (sto…), but "z 5", "z 25", "z 1".
+ */
+export function zPrep(n: number) {
+  const k = Math.abs(Math.round(n))
+  if (k >= 100 && k < 1000) return [1, 2, 3, 4, 6, 7].includes(Math.floor(k / 100)) ? 'ze' : 'z'
+  if (k >= 20 && k < 100) return [3, 4, 6, 7].includes(Math.floor(k / 10)) ? 'ze' : 'z'
+  return [2, 3, 4, 6, 7, 13, 14, 16, 17].includes(k) ? 'ze' : 'z'
+}
+
 const credits = (cs: { credits: number }[]) => cs.reduce((n, c) => n + c.credits, 0)
 
 export interface TimelineSemester {
@@ -202,6 +213,54 @@ export interface Issue {
 
 const seasonWord = (id: string) => (isWinter(id) ? 'v zimě' : 'v létě')
 
+/**
+ * Credit rules from the regulations (texts of 12 Dec 2026, see docs/data-sources.md):
+ * - SZŘ ČVUT čl. 14 odst. 4: at least 40 credits in every academic year after the first;
+ *   missing it ends the study (odst. 7). Odst. 5: the dean MAY set another number when the
+ *   student lacks fewer than 40 credits to the 180 total. Not automatic.
+ * - FEL notice 4/2016 bod 2: with only the thesis and courses of at most 30 credits left, 2/3
+ *   of the credits enrolled that year are enough when that is below 40.
+ * - FEL SD_2026_04 čl. 2.1.2: enrol at least 20 credits each semester; čl. 2.1.4 and notice
+ *   13/2026: at most 40.
+ */
+export const YEAR_MINIMUM = 40
+export const SEMESTER_MINIMUM = 20
+export const SEMESTER_MAXIMUM = 40
+
+export interface YearCheck {
+  /** "2026/27" */
+  year: string
+  semesters: string[]
+  credits: number
+  /** Credits still missing to the total when the year starts. */
+  remainingAtStart: number
+  /** Only the thesis and at most 30 credits of other courses are left at the start. */
+  finalStretch: boolean
+}
+
+/** Credits the plan expects to earn in each planned academic year (passed + planned there). */
+export function yearChecks(s: StudyState): YearCheck[] {
+  const done = successfulEnrollments(s)
+  const years = new Map<string, string[]>()
+  for (const sem of SEMESTERS) {
+    // B261 and B262 are both academic year 2026/27.
+    const y = 2000 + Number(sem.id.slice(1, 3))
+    const key = `${y}/${String(y + 1).slice(2)}`
+    years.set(key, [...(years.get(key) ?? []), sem.id])
+  }
+  return [...years.entries()].map(([year, semesters]) => {
+    const passedHere = [...done.values()].filter(e => semesters.includes(e.semester))
+    const plannedHere = semesters.flatMap(id => plannedCourses(s, id))
+    // What the plan expects to be done when the year starts: passed credits plus earlier planned semesters.
+    const earnedBefore = [...done.values()].filter(e => e.semester < semesters[0]).reduce((n, e) => n + e.credits, 0)
+      + credits(SEMESTERS.filter(sem => sem.id < semesters[0]).flatMap(sem => plannedCourses(s, sem.id)))
+    const remainingAtStart = Math.max(0, s.settings.targetCredits - earnedBefore)
+    const thesisLeft = plannedHere.some(c => c.group === 'thesis')
+    const otherLeft = remainingAtStart - (thesisLeft ? plannedHere.filter(c => c.group === 'thesis').reduce((n, c) => n + c.credits, 0) : 0)
+    return { year, semesters, credits: credits(passedHere) + credits(plannedHere), remainingAtStart, finalStretch: thesisLeft && otherLeft <= 30 }
+  })
+}
+
 /** Whether a course's catalogue season rules out the semester it is placed in. */
 export function seasonMismatch(course: Course, semester: string) {
   return course.season !== 'both' && course.season !== 'unknown' && (course.season === 'winter') !== isWinter(semester)
@@ -221,7 +280,8 @@ export function issues(s: StudyState): Issue[] {
     if (have >= g.credits && count >= g.count) continue
     const short = g.count - count
     const title = short > 0 ? `${g.name}: chybí ${short} ${plural(short, 'předmět', 'předměty', 'předmětů')}` : `${g.name}: chybí ${g.credits - have} kr.`
-    const detail = `${have} z ${g.credits} kr. · ${count} ${count === 1 ? 'z' : 'ze'} ${g.count} ${plural(g.count, 'předmětu', 'předmětů', 'předmětů')}`
+    const courses = `${count} ${zPrep(g.count)} ${g.count} ${plural(g.count, 'předmětu', 'předmětů', 'předmětů')}`
+    const detail = g.credits ? `${have} ${zPrep(g.credits)} ${g.credits} kr. · ${courses}` : courses
     result.push({ kind: 'risk', title, detail, action: g.id === 'electiveCore' ? { to: 'pool', role: 'PV', label: 'Vybrat předmět' } : { to: 'plan', label: 'Otevřít plán' } })
   }
   for (const c of planned) {
@@ -233,6 +293,26 @@ export function issues(s: StudyState): Issue[] {
     if (broken.length) {
       const first = broken[0]
       result.push({ kind: 'risk', title: `${c.name}: porušuje návaznost`, detail: `nejdřív ${first.name ?? first.code ?? 'podmínku zápisu'}`, action: { to: 'course', code: c.code, label: 'Zobrazit' } })
+    }
+  }
+  for (const y of yearChecks(s)) {
+    if (y.credits >= YEAR_MINIMUM || y.credits === 0) continue
+    const detail = y.finalStretch
+      ? 'zbývá jen bakalářka a do 30 kr.: stačí 2/3 zapsaných kreditů (vyhláška FEL 4/2016)'
+      : y.remainingAtStart < YEAR_MINIMUM
+        ? `do ${p.target} kr. ti chybí méně než 40, děkan může stanovit jiný počet (SZŘ čl. 14 odst. 5), ověř na studijním`
+        : 'bez 40 kr. za rok studium končí (SZŘ čl. 14 odst. 4)'
+    result.push({ kind: 'risk', title: `Rok ${y.year}: v plánu ${y.credits} kr., minimum je ${YEAR_MINIMUM}`, detail, action: { to: 'plan', label: 'Otevřít plán' } })
+  }
+  const lastUsed = [...SEMESTERS].reverse().find(sem => plannedCourses(s, sem.id).length)?.id
+  for (const sem of SEMESTERS) {
+    if (sem.id === CURRENT_SEMESTER || !lastUsed || sem.id > lastUsed) continue
+    const n = credits(plannedCourses(s, sem.id))
+    const onlyRemainder = sem.id === lastUsed && p.missing === 0 && n < SEMESTER_MINIMUM
+    if (n < SEMESTER_MINIMUM && !onlyRemainder) {
+      result.push({ kind: 'risk', title: `${sem.name}: zapisuješ ${n} kr., minimum zápisu je ${SEMESTER_MINIMUM}`, detail: 'FEL SD_2026_04 čl. 2.1.2', action: { to: 'plan', label: 'Otevřít plán' } })
+    } else if (n > SEMESTER_MAXIMUM) {
+      result.push({ kind: 'risk', title: `${sem.name}: ${n} kr. je nad limitem zápisu ${SEMESTER_MAXIMUM}`, detail: 'FEL SD_2026_04 čl. 2.1.4, vyhláška 13/2026', action: { to: 'plan', label: 'Otevřít plán' } })
     }
   }
   const noSelf = planned.filter(c => c.selfStudy === null)

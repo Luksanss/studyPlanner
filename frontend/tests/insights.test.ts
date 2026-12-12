@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { initialState } from '../src/lib/catalogue.ts'
 import type { Enrollment, StudyState } from '../src/lib/model.ts'
-import { checkRequisites, issues, parseRequisites, progress, semesterLoad, semesterNumber, timeline } from '../src/lib/insights.ts'
+import { checkRequisites, issues, parseRequisites, progress, semesterLoad, semesterNumber, timeline, yearChecks, zPrep } from '../src/lib/insights.ts'
 
 function enrollment(code: string, semester: string, grade: string, credits: number, completion = 'Z,ZK', assessment = 'Z'): Enrollment {
   return { id: `${semester}:${code}`, code, semester, grade, credits, completion, assessment, role: 'P', date: grade ? '30. 1. 2025' : '', teacher: '', source: 'synthetic test' }
@@ -81,3 +81,22 @@ test('Issues name the shortfall, group gaps, season clashes, broken conditions a
   assert.ok(titles.some(t => /Odhad samostudia chybí u 4 předmětů/.test(t)))
   assert.ok(list.filter(i => i.kind === 'risk').every(i => i.action.label))
 })
+
+test('Czech z/ze before numbers', () => {
+  assert.deepEqual([0, 1, 2, 3, 5, 6, 7, 12, 14, 17, 20, 25, 30, 62, 126, 180, 500].map(zPrep), ['z', 'z', 'ze', 'ze', 'z', 'ze', 'ze', 'z', 'ze', 'ze', 'z', 'z', 'ze', 'ze', 'ze', 'ze', 'z'])
+})
+
+test('Year and semester credit rules: 40 a year, 20 to 40 a semester, with the documented exceptions', () => {
+  const s = study()
+  const years = yearChecks(s)
+  assert.deepEqual(years.map(y => [y.year, y.credits]), [['2026/27', 3 + 5 + 6], ['2027/28', 20]])
+  const titles = issues(s).map(i => i.title + ' | ' + i.detail)
+  assert.ok(titles.some(t => /^Rok 2026\/27: v plánu 14 kr\., minimum je 40 \| bez 40 kr\. za rok studium končí/.test(t)))
+  assert.ok(titles.some(t => /^Léto 2026\/27: zapisuješ 11 kr\., minimum zápisu je 20/.test(t)))
+  assert.ok(titles.some(t => /^Zima 2027\/28: zapisuješ 0 kr\./.test(t)), 'an empty semester inside the plan still needs 20 credits')
+  // Near the end: lacking fewer than 40 credits makes the dean's exception the relevant note.
+  const near = { ...s, settings: { ...s.settings, targetCredits: 40 } }
+  assert.ok(yearChecks(near).every(y => y.remainingAtStart < 40))
+  assert.ok(issues(near).some(i => /děkan může stanovit jiný počet/.test(i.detail)))
+})
+

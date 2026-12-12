@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { generatedAt, parseCondition, parseCourseIndex, parseCourseXml, parseExtent, parsePlanXml } from '../server/bilakniha.ts'
+import { generatedAt, parseCondition, parseCourseIndex, parseCourseIndexEntries, parseCourseXml, parseExtent, parsePlanXml, searchIndex } from '../server/bilakniha.ts'
 import { initialState } from '../src/lib/catalogue.ts'
 import { validateState } from '../src/lib/model.ts'
 import { catalogueIsStale, DEFAULT_PLAN_ID, describeChanges, syncCatalogue, toCourse } from '../src/lib/sources.ts'
@@ -121,3 +121,15 @@ test('A lookup outside the plan becomes an elective with unknown role kept as V'
   const c = toCourse(outside, { plan, syncedAt: '2026-12-12T10:00:00.000Z' })
   assert.deepEqual([c.role, c.group, c.hoursKnown, c.selfStudy, c.kosLink], ['V', 'other', true, null, 'https://kos.cvut.cz/course-syllabus/B4BOUT'])
 })
+
+test('The FEL index can be searched by code prefix or by name without accents', () => {
+  const html = ['B3B33ROB|1|Robotika', 'B3B33LAR|2|Laboratoře robotiky', 'B0B36DBS|3|Databázové systémy &amp; SQL']
+    .map(r => r.split('|')).map(([code, id, name]) => `<tr><td class="stplan.bunka">${code}</td><td class="stplan.bunka"><a href="predmet${id}.html">${name}</a></td></tr>`).join('\n')
+  const entries = parseCourseIndexEntries(html)
+  assert.equal(entries[2].name, 'Databázové systémy & SQL')
+  assert.deepEqual(searchIndex(entries, 'robot').map(e => e.code), ['B3B33ROB', 'B3B33LAR'])
+  assert.deepEqual(searchIndex(entries, 'laboratore rob').map(e => e.code), ['B3B33LAR'])
+  assert.deepEqual(searchIndex(entries, 'b0b36').map(e => e.code), ['B0B36DBS'])
+  assert.deepEqual(searchIndex(entries, 'x'), [], 'one letter is too short')
+})
+

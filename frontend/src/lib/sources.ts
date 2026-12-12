@@ -206,3 +206,15 @@ export async function fetchCatalogueUpdate(state: StudyState, fresh = false) {
     .flatMap(r => (r.status === 'fulfilled' ? [r.value.data] : []))
   return { plan: response.data, extra, generatedAt: response.generatedAt }
 }
+
+export interface CatalogueHit {
+  code: string
+  id: string
+  name: string
+}
+
+/** FEL courses by code prefix or name (GET /api/search). */
+export async function searchCatalogue(query: string): Promise<CatalogueHit[]> {
+  const body = await getJson<{ results: CatalogueHit[] }>(`api/search?q=${encodeURIComponent(query)}`)
+  return body.results
+}

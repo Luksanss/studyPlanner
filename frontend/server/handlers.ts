@@ -4,11 +4,12 @@
 //
 //   GET /api/plan?id=30018325   study plan with groups, roles and every course in full
 //   GET /api/course?code=B0B36DBS  one FEL course by code (for electives outside the plan)
+//   GET /api/search?q=robot      FEL courses by code or name (code, id, name only)
 //   POST /api/feed {kind, url}  the student's HUB timetable or Moodle deadlines (personal iCal)
 //   GET /api/kos/status         whether KOSapi credentials are configured and work (no personal data)
 
 import type { SourceResponse } from '../src/lib/sourceTypes.ts'
-import { COURSE_CODE, fetchCourse, fetchCourseIndex, fetchPlan, HttpError, PLAN_ID } from './bilakniha.ts'
+import { COURSE_CODE, fetchCourse, fetchCourseIndex, fetchPlan, HttpError, PLAN_ID, searchIndex } from './bilakniha.ts'
 import { fetchFeed, isFeedKind } from './feeds.ts'
 import { kosStatus } from './kosapi.ts'
 
@@ -59,10 +60,15 @@ export async function handleApi(request: Request): Promise<Response> {
       const code = (url.searchParams.get('code') || '').trim().toUpperCase()
       if (!COURSE_CODE.test(code)) return json(400, { error: 'Neplatný kód předmětu.' })
       const index = await cached('index:f3', fetchCourseIndex)
-      const id = index.get(code)
+      const id = index.find(e => e.code === code)?.id
       if (!id) return json(404, { error: `Předmět ${code} v katalogu FEL v Bílé knize není.` }, true)
       const { course, generatedAt } = await cached(`course:${id}`, () => fetchCourse(id))
       return json(200, envelope(course, generatedAt), true)
+    }
+    if (route === 'search') {
+      const q = (url.searchParams.get('q') || '').slice(0, 80)
+      const index = await cached('index:f3', fetchCourseIndex)
+      return json(200, { source: 'bilakniha', results: searchIndex(index, q) }, true)
     }
     return json(404, { error: 'Neznámý endpoint.' })
   } catch (error) {

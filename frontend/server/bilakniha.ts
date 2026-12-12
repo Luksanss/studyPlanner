@@ -194,12 +194,44 @@ export function parseCourseXml(xml: string): SourceCourse {
   return parseCourseNode(root)
 }
 
-/** Course code → KOS id, from the faculty's "all courses" page (FEL is /cs/f3-predmety.html). */
+export interface IndexEntry {
+  code: string
+  id: string
+  name: string
+}
+
+/** Every course on the faculty's "all courses" page (FEL is /cs/f3-predmety.html). */
+export function parseCourseIndexEntries(html: string): IndexEntry[] {
+  const entries: IndexEntry[] = []
+  const seen = new Set<string>()
+  const row = /<td[^>]*>\s*([A-Z0-9][A-Z0-9-]{1,29})\s*<\/td>\s*<td[^>]*>\s*<a href="predmet(\d+)\.html"[^>]*>([^<]*)<\/a>/g
+  for (const m of html.matchAll(row)) {
+    if (seen.has(m[1])) continue
+    seen.add(m[1])
+    entries.push({ code: m[1], id: m[2], name: decodeEntities(m[3].trim()) })
+  }
+  return entries
+}
+
+/** Course code → KOS id. */
 export function parseCourseIndex(html: string): Map<string, string> {
-  const index = new Map<string, string>()
-  const row = /<td[^>]*>\s*([A-Z0-9][A-Z0-9-]{1,29})\s*<\/td>\s*<td[^>]*>\s*<a href="predmet(\d+)\.html"/g
-  for (const m of html.matchAll(row)) if (!index.has(m[1])) index.set(m[1], m[2])
-  return index
+  return new Map(parseCourseIndexEntries(html).map(e => [e.code, e.id]))
+}
+
+function decodeEntities(text: string) {
+  return text.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+}
+
+const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+/** Matches a code prefix or all words of the name, accents ignored; code matches first. */
+export function searchIndex(entries: IndexEntry[], query: string, limit = 20): IndexEntry[] {
+  const q = fold(query.trim())
+  if (q.length < 2) return []
+  const words = q.split(/\s+/).filter(Boolean)
+  const byCode = entries.filter(e => fold(e.code).startsWith(q))
+  const byName = entries.filter(e => !fold(e.code).startsWith(q) && words.every(w => fold(e.name).includes(w)))
+  return [...byCode, ...byName].slice(0, limit)
 }
 
 async function fetchText(path: string): Promise<string> {
@@ -231,8 +263,8 @@ export async function fetchPlan(planId: string): Promise<{ plan: SourcePlan; gen
   return { plan, generatedAt: generatedAt(planXml) }
 }
 
-export async function fetchCourseIndex(): Promise<Map<string, string>> {
-  return parseCourseIndex(await fetchText('/cs/f3-predmety.html'))
+export async function fetchCourseIndex(): Promise<IndexEntry[]> {
+  return parseCourseIndexEntries(await fetchText('/cs/f3-predmety.html'))
 }
 
 export async function fetchCourse(kosId: string): Promise<{ course: SourceCourse; generatedAt: string | null }> {
