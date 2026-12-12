@@ -57,8 +57,25 @@ preview. There is no database and no Docker.
    in settings, check what the This week card shows and adjust `server/ics.ts` if the real
    feeds differ from the synthetic samples.
 3. **UI redesign from Claude Design.** The user finds the current UI generic and
-   "AI-generated". They will design the new one in Claude Design and send it over to
-   implement. Do not restyle on your own initiative before that arrives.
+   "AI-generated". A first version (artifact `59c560df-24ad-438f-98f5-2b1f826f2473`, five
+   boards: Přehled, Plán, Detail předmětu, Výsledky, Poradce) was reviewed on 2026-12-12. The
+   user is revising it and will send a new version; do not implement or restyle before then.
+   - **Feedback for the user's revision:**
+     - The 60 h weekly limit appears everywhere as a hard cap, but it was never confirmed
+       (see Decisions).
+     - The "Poradce" chat needs an LLM backend (Claude API key on Vercel, paid per use,
+       grades sent to the API) and real SZŘ ČVUT and FEL rule texts; the rules it quotes are
+       unverified placeholders.
+     - Settings and first-run screens are missing.
+     - Optional: a KOSapi offering status on plan cards and prerequisite warnings.
+   - **Fixes to make when implementing, whatever the revision says:**
+     - "Aktualizovat / Import z KOSu" can only mean a PDF upload; no available API returns
+       grades.
+     - Most "missing data" items are filled by Bílá kniha now.
+     - Teaching hours must be read-only "from KOS", or the daily refresh overwrites them.
+     - Add requisites, recommended semester, last offering and links to the course detail.
+     - The design dropped the HUB/Moodle feeds; put them next to "Tento semestr".
+
 4. **Deploy to Vercel, after the redesign** (decided 2026-12-12: hosting on Vercel, but the
    user wants to deploy only once the Claude Design redesign is in). This needs the user's own account. In Vercel,
    import the GitHub repo with **Root Directory `frontend`** and the Vite preset. The `api/`
