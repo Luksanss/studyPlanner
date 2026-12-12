@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 
 // Serves /api/* in `npm run dev` with the same handlers the Vercel functions in api/ use,
@@ -26,8 +26,13 @@ function catalogueApi() {
   }
 }
 
-export default defineConfig({
-  plugins: [react(), catalogueApi()],
-  base: './',
-  server: { host: '127.0.0.1', port: 5173, strictPort: true },
+export default defineConfig(({ mode }) => {
+  // KOSapi credentials for the dev server's /api come from frontend/.env.local (git-ignored).
+  // Only KOSAPI_* variables are loaded, and only into the server process, never the bundle.
+  Object.assign(process.env, loadEnv(mode, process.cwd(), 'KOSAPI_'))
+  return {
+    plugins: [react(), catalogueApi()],
+    base: './',
+    server: { host: '127.0.0.1', port: 5173, strictPort: true },
+  }
 })

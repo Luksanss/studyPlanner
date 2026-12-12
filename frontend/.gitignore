@@ -23,3 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 *.tsbuildinfo
+
+# Secrets (KOSapi credentials). Only the example file is committed.
+.env
+.env.*
+!.env.example
