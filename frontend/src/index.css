@@ -45,3 +45,12 @@ input:not([type=checkbox]):not([type=file]),select,textarea{border:1px solid #df
 .simple-board .course-card{padding:12px}
 .simple-board .course-bottom{margin-top:10px}
 @media(max-width:700px){.semester-time{padding:9px;grid-template-columns:1fr}.semester-time>strong{font-size:23px}.time-caption{font-size:11px}.plan-role-legend{gap:10px}.course-facts{gap:7px}}
+.catalogue-facts{border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin:18px 0 4px}
+.catalogue-facts dl{display:flex;flex-wrap:wrap;gap:8px 22px;margin:0}
+.catalogue-facts dt{font-size:11px;color:var(--muted)}
+.catalogue-facts dd{margin:2px 0 0;font-size:13px;font-weight:600}
+.catalogue-requisite{font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0 0}
+.catalogue-facts .detail-links{margin:12px 0 4px}
+.catalogue-facts .small{margin:6px 0 0}
+.catalogue-requisites{margin-top:12px}
+.catalogue-requisites summary{font-size:12px;cursor:pointer;color:var(--blue)}
