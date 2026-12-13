@@ -290,7 +290,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant'
   parts: MessagePart[]
   replies?: string[]
-  status?: 'streaming' | 'done' | 'error' | 'stopped'
+  /** stopped: the user pressed Stop; interrupted: the page reloaded or the server went away mid-answer. */
+  status?: 'streaming' | 'done' | 'error' | 'stopped' | 'interrupted'
   error?: string
   errorCode?: string
   createdAt: string
@@ -331,8 +332,9 @@ export function parseStore(raw: string | null): AdvisorStore {
     const hours = typeof p.selfStudyHours === 'number' && Number.isFinite(p.selfStudyHours) && p.selfStudyHours >= 0 && p.selfStudyHours <= 80 ? p.selfStudyHours : null
     return {
       version: 1,
-      // A reply that was streaming when the tab closed is finished as "stopped".
-      messages: messages.map(m => (m.status === 'streaming' ? { ...m, status: 'stopped' as const } : m)),
+      // A reply still streaming when the page went away (reload, closed tab, dev server restart)
+      // did not finish; it is marked so the chat can say so and offer to ask again.
+      messages: messages.map(m => (m.status === 'streaming' ? { ...m, status: 'interrupted' as const } : m)),
       summary,
       profile: { likes: strList(p.likes, 12, 80), dislikes: strList(p.dislikes, 12, 80), selfStudyHours: hours, notes: strList(p.notes, 12, 160) },
       accessToken: isStr(v.accessToken, 200) ? v.accessToken : '',
@@ -405,7 +407,7 @@ export function messageText(m: ChatMessage): string {
 function turns(messages: ChatMessage[]): (ApiTurn & { id: string })[] {
   const result: (ApiTurn & { id: string })[] = []
   for (const m of messages) {
-    if (m.role === 'assistant' && (m.status === 'error' || m.status === 'streaming')) continue
+    if (m.role === 'assistant' && (m.status === 'error' || m.status === 'streaming' || m.status === 'interrupted')) continue
     const content = messageText(m).slice(0, MAX_MESSAGE_CHARS)
     if (!content) continue
     const last = result[result.length - 1]

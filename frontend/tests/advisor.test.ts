@@ -128,12 +128,12 @@ test('Stream events build the reply; NDJSON is split across chunks', () => {
   assert.equal(m.status, 'error', 'done does not hide an error')
 })
 
-test('Stored conversation: malformed data is dropped, a stuck stream becomes stopped', () => {
+test('Stored conversation: malformed data is dropped, a stuck stream becomes interrupted', () => {
   assert.deepEqual(parseStore('nonsense'), emptyStore())
   const store = { ...emptyStore(), messages: [msg('u', 'user', 'x'), { ...msg('a', 'assistant', 'y'), status: 'streaming' as const }, { bogus: true }] } as unknown as AdvisorStore
   const back = parseStore(serializeStore(store))
   assert.equal(back.messages.length, 2)
-  assert.equal(back.messages[1].status, 'stopped')
+  assert.equal(back.messages[1].status, 'interrupted')
 })
 
 test('Remembered preferences are merged without duplicates', () => {

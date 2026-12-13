@@ -330,7 +330,10 @@ function BotMessage({ message: m, state, status, last, busy, onReply, onRetry, o
         ? <RichText key={i} text={part.text} />
         : <Suggestions key={i} set={part.set} state={state} onAddToPlan={onAddToPlan} />)}
       {streaming && <div className="adv-status" role="status"><span className="typing"><span /><span /><span /></span>{status || (m.parts.length ? '' : 'Přemýšlím…')}</div>}
-      {m.status === 'stopped' && <p className="adv-note">Odpověď zastavena.</p>}
+      {(m.status === 'stopped' || m.status === 'interrupted') && <p className="adv-note">
+        {m.status === 'stopped' ? 'Odpověď zastavena.' : 'Odpověď se přerušila: stránka se mezitím znovu načetla nebo se restartoval server.'}
+        {last && <> <button type="button" className="link-btn" disabled={busy} onClick={onRetry}>Zeptat se znovu</button></>}
+      </p>}
       {m.status === 'error' && <div className="alert bad adv-error" role="alert">
         <AlertTriangle size={16} />
         <div>{m.error || 'Poradce narazil na chybu.'}</div>

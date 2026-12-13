@@ -38,6 +38,8 @@ export default function App() {
   const [undo, setUndo] = useState<StudyState | null>(null)
   const [variantName, setVariantName] = useState('')
   const [feedVersion, setFeedVersion] = useState(0)
+  const [advisorOpened, setAdvisorOpened] = useState(false)
+  if (view === 'advisor' && !advisorOpened) setAdvisorOpened(true)
   const feeds = useFeeds(feedVersion)
   const diskSnapshot = useRef(loaded.raw)
   const recoveryRequired = useRef(Boolean(loaded.error))
@@ -282,7 +284,8 @@ export default function App() {
         onSettings={() => setView('settings')}
       />}
       {view === 'results' && <ResultsView state={state} onImport={() => setDialog({ kind: 'import', mode: 'pdf' })} onCourse={(code: string) => setPanel({ kind: 'course', code })} />}
-      {view === 'advisor' && <AdvisorView state={state} onAddToPlan={addToPlan} />}
+      {/* Once opened, the advisor stays mounted (hidden) so switching tabs does not cut off an answer. */}
+      {advisorOpened && <div hidden={view !== 'advisor'}><AdvisorView state={state} onAddToPlan={addToPlan} /></div>}
       {view === 'settings' && <SettingsView
         state={state}
         feeds={feeds}

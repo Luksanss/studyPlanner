@@ -357,6 +357,12 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 
 ## Environment traps that have cost time
 
+- **The Claude app's preview server is not a place to leave the app running for the user.**
+  The desktop app stops dev servers started with `preview_start`. If that happens mid-answer,
+  the user's page loses `/api`, Vite reloads it once a server is back, and the advisor answer
+  that was streaming shows as interrupted. For the user's own use, run `npm run dev` in their
+  terminal; the 2026-12-13 session did that.
+
 - Vite runs on `127.0.0.1:5173` with `strictPort: true`. If a leftover dev server is still
   running, `npm run dev` fails instead of choosing another port.
 - `npm test` relies on Node's built-in TypeScript stripping
