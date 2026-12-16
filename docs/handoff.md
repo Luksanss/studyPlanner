@@ -213,6 +213,11 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   `server/cors.ts`, 2026-12-17). The dev server now answers the hosted advisor, so without this a
   foreign page could make the user's Claude Code run with a plain form post. The allow-list is
   the Pages and the Vercel origin.
+- **The sticky plan side column scrolls; its cards never shrink** (2026-12-17). The user's two
+  bug reports ("splněno line shows only on the Opakování tab", "can't scroll") were one cause:
+  cards clip their overflow, so as flex items under the column's max height they shrank, cutting
+  the pool after five courses and the conditions card's last line. Keep `flex-shrink: 0` on
+  `.plan-side > *`.
 - **Moving a KOS-enrolled course, even to the pool, asks first** (2026-12-17): KOS still has it
   enrolled, whatever the plan says. A weekly limit below the work hours is refused, since the
   limit means work + school.
@@ -389,10 +394,6 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - No KOS PDF has gone through the new onboarding or import dialog; their preview logic is
   unit-tested with synthetic data. The advisor has not run against the live API. The feeds have
   not been tried with real links.
-- **Two bugs the user reported on 2026-12-16 are not diagnosed**: "splněný shows only under
-  Opakování when clicked" and "can't scroll". They came as a screen recording that macOS kept in
-  a protected temp folder (see traps), and neither reproduced with synthetic data. Ask for the
-  recording saved inside the repo folder, or for a description.
 - **Open product questions** found in review, left as they are:
   - a past enrolment with no result (no F) counts as a used attempt ("poslední pokus") but not
     as a course to repeat (`repeatingCodes` vs `attemptState`);
@@ -449,6 +450,8 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   JavaScript. A screenshot taken while a viewport is emulated cancels a dnd-kit drag (it
   cancels on resize), so take mid-drag screenshots only at the pane's own size. Read state a
   frame or two after a key press: reading it in the same tick shows the previous render.
+- **The Pages deploy can find no artifact right after the upload** ("Found 0 artifact(s)",
+  2026-12-17); the workflow retries once after 30 s.
 - **Screen recordings dropped into the chat live in a macOS-protected folder**
   (`/var/folders/…/TemporaryItems/NSIRD_screencaptureui_*`): the shell gets "Operation not
   permitted" there, sandbox or not. Ask the user to save the file inside the repo folder.
