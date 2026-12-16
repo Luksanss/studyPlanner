@@ -38,7 +38,7 @@ export function clearFeedUrls() {
 export function feedUrlProblem(kind: FeedKind, value: string): string {
   if (!value.trim()) return ''
   try {
-    const url = new URL(value.trim().replace(/^webcal:/i, 'https:'))
+    const url = new URL(value.trim().replace(/^webcals?:/i, 'https:'))
     const ok = kind === 'timetable'
       ? url.hostname === 'hub.fel.cvut.cz' && url.pathname.startsWith('/security-gateway/api/timetable/')
       : url.hostname === 'moodle.fel.cvut.cz' && url.pathname === '/calendar/export_execute.php'

@@ -26,13 +26,19 @@ import { postGuard, preflight, withCors } from './cors.ts'
 const TTL_MS = 12 * 60 * 60 * 1000
 const CACHE_HEADER = 'public, max-age=3600, s-maxage=43200, stale-while-revalidate=86400'
 
+/** Entries kept at most. Each plan id or course a request names adds one, so the cap keeps a
+ * long-running process (the dev server, a warm function) from growing without bound. */
+const CACHE_LIMIT = 200
 const memory = new Map<string, { expires: number; value: Promise<unknown> }>()
 
 function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
   const hit = memory.get(key)
   if (hit && hit.expires > Date.now()) return hit.value as Promise<T>
   const value = load()
+  memory.delete(key)
   memory.set(key, { expires: Date.now() + TTL_MS, value })
+  // A Map keeps insertion order, so the first key is the oldest entry.
+  while (memory.size > CACHE_LIMIT) memory.delete(memory.keys().next().value as string)
   // A failed fetch must not stay cached for twelve hours.
   value.catch(() => memory.delete(key))
   return value
@@ -64,7 +70,7 @@ async function respond(request: Request): Promise<Response> {
   const route = url.pathname.replace(/\/+$/, '').replace(/^.*\/api\//, '')
   if (route === 'feed') return handleFeed(request)
   if (route === 'advisor') return handleAdvisor(request, { cached })
-  if (request.method !== 'GET') return json(405, { error: 'Only GET is supported.' })
+  if (request.method !== 'GET') return json(405, { error: 'Tady jde jen GET.' })
   try {
     if (route === 'kos/status') return json(200, await kosStatus())
     if (route === 'plan') {
@@ -96,11 +102,14 @@ async function respond(request: Request): Promise<Response> {
 }
 
 async function handleFeed(request: Request): Promise<Response> {
-  if (request.method !== 'POST') return json(405, { error: 'Use POST.' })
+  if (request.method !== 'POST') return json(405, { error: 'Kalendář se načítá přes POST.' })
   try {
-    const body = await request.text()
-    if (body.length > 4000) return json(413, { error: 'Požadavek je příliš velký.' })
-    const { kind, url } = JSON.parse(body) as { kind?: unknown; url?: unknown }
+    // Declared too large: refuse before reading. Otherwise read at most the limit, in bytes.
+    if (Number(request.headers.get('content-length') || 0) > FEED_BODY_LIMIT) return json(413, { error: 'Požadavek je příliš velký.' })
+    const body = await readLimited(request, FEED_BODY_LIMIT)
+    if (body === null) return json(413, { error: 'Požadavek je příliš velký.' })
+    const parsed: unknown = JSON.parse(body)
+    const { kind, url } = (parsed && typeof parsed === 'object' ? parsed : {}) as { kind?: unknown; url?: unknown }
     if (!isFeedKind(kind) || typeof url !== 'string') return json(400, { error: 'Chybí druh nebo adresa kalendáře.' })
     const events = await fetchFeed(kind, url)
     return json(200, { kind, fetchedAt: new Date().toISOString(), events })
@@ -110,4 +119,32 @@ async function handleFeed(request: Request): Promise<Response> {
     const message = error instanceof HttpError ? error.message : 'Kalendář teď neodpovídá. Zkus to později.'
     return json(status, { error: message })
   }
+}
+
+/** A feed request is a kind and one URL; anything near this size is not one. */
+const FEED_BODY_LIMIT = 8000
+
+/** The body as text, or null once it passes `limit` bytes (stops reading there). */
+async function readLimited(request: Request, limit: number): Promise<string | null> {
+  if (!request.body) return ''
+  const reader = request.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > limit) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(size)
+  let at = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, at)
+    at += chunk.byteLength
+  }
+  return new TextDecoder().decode(bytes)
 }
