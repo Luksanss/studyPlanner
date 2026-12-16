@@ -51,7 +51,7 @@ jobs:
       id-token: write # deploy-pages proves which run it is with an OIDC token
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url }}
     # One deploy at a time; a waiting one is replaced by a newer one, a running one is never cut off.
     concurrency:
       group: pages
@@ -91,6 +91,15 @@ jobs:
         if: steps.tip.outputs.current == 'true'
         with:
           path: frontend/dist
+      # deploy-pages sometimes finds no artifact right after the upload ("Found 0 artifact(s)",
+      # 2026-12-16). One retry after a pause; a second failure fails the job.
       - id: deployment
         if: steps.tip.outputs.current == 'true'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - name: Wait before retrying the deploy
+        if: steps.tip.outputs.current == 'true' && steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: deployment-retry
+        if: steps.tip.outputs.current == 'true' && steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
