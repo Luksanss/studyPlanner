@@ -54,6 +54,10 @@
 @media (min-width: 1280px) {
   .plan-page .plan-layout { flex-wrap: nowrap; }
   .plan-page .plan-side { flex-basis: 328px; position: sticky; top: 68px; max-height: calc(100vh - 80px); overflow-y: auto; margin: -4px; padding: 4px; scrollbar-width: thin; }
+  /* The cards keep their full height and the column scrolls. Cards clip their overflow, so as
+     flex items they could otherwise shrink to fit: the pool was cut off after a few courses and
+     the conditions card lost its last line, with nothing left to scroll. */
+  .plan-page .plan-side > * { flex-shrink: 0; }
 }
 
 /* ---- Moving courses (drag and drop, PlanView.tsx) ---- */
