@@ -36,7 +36,12 @@ root `.vite/` are leftovers that hold only Vite cache metadata.
 - **CI and automatic deploys** (2026-12-16): every push to `main` goes live on Vercel and on
   GitHub Pages without a manual step;
 - **drag and drop rebuilt on `@dnd-kit/core`** (2026-12-16): touch, keyboard and a drop dock;
-- **tabs follow each other's saves** instead of warning (2026-12-16).
+- **tabs follow each other's saves** instead of warning (2026-12-16);
+- **the hosted Poradce can answer through Claude Code on the user's computer** (2026-12-17),
+  see Next action 2;
+- **a review pass on 2026-12-17**: about 40 bugs fixed across `src/lib/` (imports, move
+  warnings, workload, requisites, settings, copy) and `server/` (iCal, feeds, Bílá kniha,
+  KOSapi, handlers), each with a test, plus phone layouts for the header, Výsledky and Přehled.
 
 Remote branches: `origin/gh-pages` is history only since 2026-12-16 (Pages now deploys from
 the workflow, see below); its tip is the last branch deploy, and before that a September 2026
@@ -118,7 +123,7 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   - `knowledge/rules.ts` holds the rules digest;
   - `cors.ts`: the CORS allow-list and preflight, applied to every route in `handleApi`.
 - Each route also has a thin Vercel function in `api/`, exporting GET/POST and OPTIONS.
-- Tests: `npm test` runs 126 Node tests over `src/lib` and `server/`.
+- Tests: `npm test` runs 174 Node tests over `src/lib` and `server/`.
 
 ## Next action
 
@@ -146,8 +151,17 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
      model's context, only the CLI's own environment notes. That is the model's own report.
    - If the CLI login expires, it needs `claude auth login` in a terminal, a browser flow that
      ends with pasting a code. The desktop app's sign-in is separate.
-   - On Vercel and on Pages the advisor still needs an API key (point 3); the Pages build calls
-     the Vercel API, never the local CLI.
+   - **On Vercel and Pages, the advisor can use that local CLI too** (2026-12-17). With no key,
+     Poradce offers "Použít Claude Code na tomto počítači": the browser then sends the advisor
+     straight to `npm run dev` on the same machine (`VITE_LOCAL_API`, default
+     `http://127.0.0.1:5173/`, fetches with `targetAddressSpace: 'loopback'`). The choice is
+     `local` in `semester-v2-advisor`, outside backups. Localhost is contacted only after a
+     click, or on opening Poradce once the choice is saved and Chrome's `loopback-network`
+     permission is no longer `prompt`.
+   - Chrome (Local Network Access, since 142; permission split into `local-network` and
+     `loopback-network` in 145) asks the user once. Not yet seen in the user's real Chrome:
+     the app's built-in browser reports the permission as denied, and the app then says so.
+     Only works on the computer running `npm run dev`; catalogue and feeds keep using Vercel.
 3. **API key, when the user wants the advisor on the website.**
    - The user puts `ANTHROPIC_API_KEY` in `frontend/.env.local` and restarts the dev server.
    - Nothing has called Claude live yet: no real answers have been seen, the cache hit rate is
@@ -195,6 +209,17 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   - Targets are found by hit testing (`elementFromPoint` on `data-drop`), not by dnd-kit's
     measured rectangles, so the sticky column, auto-scroll and the dock just work.
   - `onMove` stays the only write, so move warnings and undo are unchanged.
+- **Every POST must be JSON from an allowed or the server's own origin** (`postGuard` in
+  `server/cors.ts`, 2026-12-17). The dev server now answers the hosted advisor, so without this a
+  foreign page could make the user's Claude Code run with a plain form post. The allow-list is
+  the Pages and the Vercel origin.
+- **Moving a KOS-enrolled course, even to the pool, asks first** (2026-12-17): KOS still has it
+  enrolled, whatever the plan says. A weekly limit below the work hours is refused, since the
+  limit means work + school.
+- **iCal follows RFC 5545** (2026-12-17): DTSTART is always the first occurrence, RECURRENCE-ID
+  replaces its occurrence, EXDATE and DURATION apply. One deliberate exception: a UTC DTSTART
+  with an RRULE repeats on Prague wall-clock time, so a weekly class does not shift by an hour
+  at a DST change. Revisit both once a real HUB feed has been seen.
 - **Another tab's save is adopted, not warned about** (2026-12-16, user's request: the "Data
   se změnila v jiné kartě" bar was noise, mostly from the daily catalogue refresh). Only a
   write that would overwrite newer data is refused, with a request to redo the change.
@@ -331,7 +356,11 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   odst. 5). That is the course panel's "poslední pokus".
 - **Requisite groups such as "BEZBM" can't be resolved.** `checkRequisites` reports them as
   "unknown", and the panel says "nelze ověřit" rather than "splněno". It looks like the
-  safety-training group, but that is not confirmed.
+  safety-training group: the real path XML lists BEZB (Bezpečnost práce v elektrotechnice pro
+  bakaláře) and BEZZ (Základní školení BOZP) in semester 1, but the plan XML does not, so
+  `parsePathXml` drops them. Not confirmed.
+- **A course KOS has enrolled skips the requisite check for that semester**: KOS checked the
+  conditions when it enrolled it.
 - **What Bílá kniha corrected in the hand-made catalogue:** the 18 compulsory electives had
   no extent at all, and `B4B36ZUI` has been a winter course since B261 (it was summer until
   B252). The thesis `BBAP20` has the extent `12S`, so it now shows 12 seminar hours a week.
@@ -360,6 +389,17 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - No KOS PDF has gone through the new onboarding or import dialog; their preview logic is
   unit-tested with synthetic data. The advisor has not run against the live API. The feeds have
   not been tried with real links.
+- **Two bugs the user reported on 2026-12-16 are not diagnosed**: "splněný shows only under
+  Opakování when clicked" and "can't scroll". They came as a screen recording that macOS kept in
+  a protected temp folder (see traps), and neither reproduced with synthetic data. Ask for the
+  recording saved inside the repo folder, or for a description.
+- **Open product questions** found in review, left as they are:
+  - a past enrolment with no result (no F) counts as a used attempt ("poslední pokus") but not
+    as a course to repeat (`repeatingCodes` vs `attemptState`);
+  - a V1 import still rewrites the active plan in place, while a KOS import makes a variant;
+  - `fetchCatalogueUpdate` refreshes at most 40 courses outside the plan;
+  - `validateState` limits text lengths, so an over-long Bílá kniha text would make every
+    daily sync fail.
 - Touch drag and drop was checked only with synthetic touch events in an emulated phone
   viewport (2026-12-16), never on a real phone. Ordinary scrolling and tap-to-open are inferred
   from the code path, not seen. iOS Safari's long press is untested.
@@ -371,9 +411,11 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - **A push to `main` is a production deploy**, to Vercel and to GitHub Pages at once. Run
   `npm test` and `npm run build` before pushing; CI runs them too, but Vercel deploys in
   parallel and does not wait for CI. The old `npm run deploy` (gh-pages) script is gone.
-- **CORS allows exactly the Pages origin** (`server/cors.ts`). Adding origins goes through
-  `API_ALLOWED_ORIGINS`, never `*`: the advisor spends the user's API credit and the feed proxy
-  carries personal calendar tokens.
+- **CORS allows exactly the Pages and Vercel origins** (`server/cors.ts`). Adding origins goes
+  through `API_ALLOWED_ORIGINS`, never `*`: the advisor spends the user's API credit (or runs
+  their local Claude Code) and the feed proxy carries personal calendar tokens. Keep `postGuard`.
+- **The dev middleware builds its request URL from the Host header** and relies on Vite's host
+  check running first to keep DNS rebinding out. Never set `server.allowedHosts: true`.
 - **The user's real data exists only in their browser**, in `localStorage` under the key
   `semester-v2-study`, separately for each origin. Localhost, Pages and Sites share nothing.
   Any change to `StudyState` (`schemaVersion: 2`) must migrate that data and never drop it.
@@ -407,6 +449,14 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   JavaScript. A screenshot taken while a viewport is emulated cancels a dnd-kit drag (it
   cancels on resize), so take mid-drag screenshots only at the pane's own size. Read state a
   frame or two after a key press: reading it in the same tick shows the previous render.
+- **Screen recordings dropped into the chat live in a macOS-protected folder**
+  (`/var/folders/…/TemporaryItems/NSIRD_screencaptureui_*`): the shell gets "Operation not
+  permitted" there, sandbox or not. Ask the user to save the file inside the repo folder.
+- **Several Vite dev servers share `node_modules/.vite`.** When one re-optimizes (a config edit,
+  an install), pages of the others go white with "504 Outdated Optimize Dep" in the console:
+  reload them. It is not an app bug.
+- **The app's built-in browser denies Chrome's `loopback-network` permission**, so the hosted
+  advisor's local mode can only be seen working in the user's own Chrome.
 - **Vercel builds every pushed branch.** A branch without `frontend/` fails there as a preview,
   which is why Pages no longer deploys through `gh-pages`. Keep that in mind before pushing any
   new branch.
