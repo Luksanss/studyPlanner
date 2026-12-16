@@ -311,10 +311,15 @@ export interface AdvisorStore {
   profile: AdvisorProfile
   /** Access code for a deployment that sets ADVISOR_ACCESS_TOKEN. Not part of StudyState. */
   accessToken: string
+  /**
+   * The user chose to send the advisor to `npm run dev` on this computer (LOCAL_API in
+   * lib/api.ts), which answers through their Claude Code, instead of this deployment's /api.
+   */
+  local: boolean
 }
 
 export const emptyProfile = (): AdvisorProfile => ({ likes: [], dislikes: [], selfStudyHours: null, notes: [] })
-export const emptyStore = (): AdvisorStore => ({ version: 1, messages: [], summary: null, profile: emptyProfile(), accessToken: '' })
+export const emptyStore = (): AdvisorStore => ({ version: 1, messages: [], summary: null, profile: emptyProfile(), accessToken: '', local: false })
 
 const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const strList = (v: unknown, maxItems: number, maxLen: number) =>
@@ -338,6 +343,7 @@ export function parseStore(raw: string | null): AdvisorStore {
       summary,
       profile: { likes: strList(p.likes, 12, 80), dislikes: strList(p.dislikes, 12, 80), selfStudyHours: hours, notes: strList(p.notes, 12, 160) },
       accessToken: isStr(v.accessToken, 200) ? v.accessToken : '',
+      local: v.local === true,
     }
   } catch {
     return emptyStore()

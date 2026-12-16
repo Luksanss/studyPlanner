@@ -94,4 +94,9 @@
 .adv-access { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); font-size: 13px; }
 .adv-access-row { display: flex; gap: 8px; }
 .advisor .adv-login { padding-top: 6px; color: var(--orange); }
+/* Claude Code on this computer: the offer, and the quiet line saying it answers. */
+.adv-local { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-top: 10px; font-size: 12px; color: var(--muted); }
+.advisor .adv-via { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding-top: 6px; font-size: 11.5px; color: var(--muted); }
+.adv-via > svg { flex: none; }
+.adv-via .link-btn { font-size: 11.5px; }
 .adv-login code { font-family: var(--mono); font-size: 11.5px; }

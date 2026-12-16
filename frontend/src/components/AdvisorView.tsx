@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type JSX, type KeyboardEvent, type ReactNode } from 'react'
-import { AlertTriangle, ArrowUp, Check, ChevronDown, ExternalLink, Info, RotateCcw, Square } from 'lucide-react'
+import { AlertTriangle, ArrowUp, Check, ChevronDown, ExternalLink, Info, Laptop, RotateCcw, Square } from 'lucide-react'
 import { activePlan, completedCodes, SEMESTERS, semesterLabel, type Course, type StudyState } from '../lib/model'
 import { checkRequisites, isWinter } from '../lib/insights'
 import {
@@ -7,7 +7,7 @@ import {
   MAX_MESSAGE_CHARS, mergeProfile, parseInline, parseNdjson, parseRich, parseStore, pinnedRules, serializeStore,
   type AdvisorEvent, type AdvisorStore, type ChatMessage, type Difficulty, type Inline, type SuggestionItem, type SuggestionSet,
 } from '../lib/advisor'
-import { apiUrl } from '../lib/api'
+import { apiUrl, LOCAL_API, localApiUrl, localInit, loopbackPermission } from '../lib/api'
 import { fmt, teachingHours } from './ui'
 import '../styles/advisor.css'
 
@@ -22,6 +22,38 @@ const STARTERS = [
 interface BackendStatus {
   backend: 'api' | 'claude-code' | null
   loggedIn?: boolean | null
+  error?: string
+}
+
+/**
+ * The dev server on this computer (`npm run dev`, LOCAL_API), which answers through the user's
+ * Claude Code. ask: Chrome would show its permission prompt, so wait for a click; blocked: the
+ * user refused that permission; down: nothing answers; none: it answers, but without a backend.
+ */
+type LocalState =
+  | { link: 'checking' | 'ask' | 'blocked' | 'down' }
+  | { link: 'ok'; status: BackendStatus }
+  | { link: 'none'; error?: string }
+
+/** The page is that dev server itself, so switching to it would change nothing. */
+const ON_LOCAL_PAGE = typeof location !== 'undefined' && location.origin === new URL(LOCAL_API).origin
+
+/** Errors after which asking the same backend again is pointless. */
+const NO_RETRY = ['no_key', 'no_claude', 'refusal', 'lockdown']
+
+const authHeaders = (token: string): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {})
+
+/** GET api/advisor on the dev server on this computer. Null when aborted. */
+async function localStatus(token: string, signal?: AbortSignal): Promise<LocalState | null> {
+  try {
+    const response = await fetch(localApiUrl('api/advisor'), localInit({ headers: authHeaders(token), signal }))
+    const body = (await response.json().catch(() => null)) as BackendStatus | null
+    if (!response.ok || !body) return body?.error ? { link: 'none', error: body.error } : { link: 'down' }
+    return body.backend ? { link: 'ok', status: body } : { link: 'none', error: body.error }
+  } catch {
+    if (signal?.aborted) return null
+    return { link: (await loopbackPermission()) === 'denied' ? 'blocked' : 'down' }
+  }
 }
 
 function loadStore(): AdvisorStore {
@@ -43,7 +75,9 @@ export default function AdvisorView({ state, onAddToPlan }: {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [askAccess, setAskAccess] = useState(false)
+  /** This deployment's advisor, and the dev server on this computer once the user turns to it. */
   const [backend, setBackend] = useState<BackendStatus | null>(null)
+  const [local, setLocal] = useState<LocalState | null>(null)
   const storeRef = useRef(store)
   const abortRef = useRef<AbortController | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -67,16 +101,40 @@ export default function AdvisorView({ state, onAddToPlan }: {
 
   useEffect(() => () => abortRef.current?.abort(), [])
 
-  // Which backend answers (Claude API or the local Claude Code), for the privacy line.
+  // Which backend answers: this deployment's, or the dev server on this computer if the user chose it.
   useEffect(() => {
     const controller = new AbortController()
-    const token = storeRef.current.accessToken
-    fetch(apiUrl('api/advisor'), { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: controller.signal })
+    if (storeRef.current.local) void checkLocal(false, controller.signal)
+    else loadBackend(controller.signal)
+    return () => controller.abort()
+  }, [])
+
+  function loadBackend(signal?: AbortSignal) {
+    fetch(apiUrl('api/advisor'), { headers: authHeaders(storeRef.current.accessToken), signal })
       .then(r => (r.ok ? r.json() as Promise<BackendStatus> : null))
       .then(status => { if (status) setBackend(status) })
       .catch(() => {})
-    return () => controller.abort()
-  }, [])
+  }
+
+  /**
+   * Looks for the dev server on this computer and turns the advisor to it if it answers. Chrome
+   * asks the user before a public site may reach this computer, and that prompt has to follow a
+   * click, so without one it only checks when the permission is already settled.
+   */
+  async function checkLocal(fromClick: boolean, signal?: AbortSignal) {
+    if (!fromClick && (await loopbackPermission()) === 'prompt') return setLocal({ link: 'ask' })
+    setLocal({ link: 'checking' })
+    const next = await localStatus(storeRef.current.accessToken, signal)
+    if (!next) return
+    setLocal(next)
+    if (next.link === 'ok' && !storeRef.current.local) update(s => ({ ...s, local: true }))
+  }
+
+  function leaveLocal() {
+    update(s => ({ ...s, local: false }))
+    setLocal(null)
+    if (!backend) loadBackend()
+  }
 
   // Follow the conversation: on opening and when a message is added, otherwise only if the reader is
   // already near the bottom. The input is sticky at the page bottom, so scroll the page itself.
@@ -110,24 +168,30 @@ export default function AdvisorView({ state, onAddToPlan }: {
     const request = buildRequest(history, buildStudentContext(state, snapshot.profile))
     const controller = new AbortController()
     abortRef.current = controller
+    const viaLocal = snapshot.local
+    let reached = false
     setBusy(true)
     setStatus('')
     try {
-      const response = await fetch(apiUrl('api/advisor'), {
+      const init: RequestInit = {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(snapshot.accessToken ? { Authorization: `Bearer ${snapshot.accessToken}` } : {}) },
+        headers: { 'Content-Type': 'application/json', ...authHeaders(snapshot.accessToken) },
         body: JSON.stringify(request),
         signal: controller.signal,
-      })
+      }
+      const response = viaLocal ? await fetch(localApiUrl('api/advisor'), localInit(init)) : await fetch(apiUrl('api/advisor'), init)
+      reached = true
       if (!response.ok || !response.body) {
         const body = (await response.json().catch(() => null)) as { error?: string; code?: string } | null
         if (response.status === 401) setAskAccess(true)
+        // This deployment has no backend after all: offer the one on this computer.
+        if (!viaLocal && (body?.code === 'no_key' || body?.code === 'no_claude')) setBackend({ backend: null, error: body.error })
         const fallback = response.status === 404 ? 'Poradce tady neběží: /api je jen v dev serveru (npm run dev) a na Vercelu.' : `Poradce neodpověděl (${response.status}).`
         patchMessage(botId, m => ({ ...m, status: 'error', error: body?.error || fallback, errorCode: body?.code }))
         return
       }
       const answering = response.headers.get('X-Advisor-Backend')
-      if (answering === 'api' || answering === 'claude-code') setBackend(b => (b?.backend === answering ? b : { backend: answering }))
+      if (!viaLocal && (answering === 'api' || answering === 'claude-code')) setBackend(b => (b?.backend === answering ? b : { backend: answering }))
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
@@ -141,9 +205,12 @@ export default function AdvisorView({ state, onAddToPlan }: {
       for (const event of parseNdjson(`${buffer}${decoder.decode()}\n`).events) handle(event, botId)
       patchMessage(botId, m => (m.status === 'streaming' ? { ...m, status: 'done' } : m))
     } catch {
-      patchMessage(botId, m => (controller.signal.aborted
-        ? { ...m, status: 'stopped' }
-        : { ...m, status: 'error', error: 'Spojení s poradcem se přerušilo. Zkus to znovu.', errorCode: 'network' }))
+      if (controller.signal.aborted) patchMessage(botId, m => ({ ...m, status: 'stopped' }))
+      else if (viaLocal && !reached) {
+        // The dev server on this computer is gone (or the browser blocks it); the line under the input says which.
+        patchMessage(botId, m => ({ ...m, status: 'error', error: 'Poradce na tomhle počítači neodpověděl.', errorCode: 'local_down' }))
+        setLocal({ link: (await loopbackPermission()) === 'denied' ? 'blocked' : 'down' })
+      } else patchMessage(botId, m => ({ ...m, status: 'error', error: 'Spojení s poradcem se přerušilo. Zkus to znovu.', errorCode: 'network' }))
     } finally {
       abortRef.current = null
       setBusy(false)
@@ -188,6 +255,9 @@ export default function AdvisorView({ state, onAddToPlan }: {
   }
 
   const lastBot = [...store.messages].reverse().find(m => m.role === 'assistant')
+  // The backend that answers now; once the one on this computer works, an earlier "needs a key" can be retried.
+  const current = store.local ? (local?.link === 'ok' ? local.status : null) : backend
+  const noRetry = store.local && local?.link === 'ok' ? NO_RETRY.filter(code => code !== 'no_key') : NO_RETRY
   const profile = store.profile
   const remembered = [
     ...profile.likes.map(x => `baví: ${x}`),
@@ -223,6 +293,7 @@ export default function AdvisorView({ state, onAddToPlan }: {
             status={m.status === 'streaming' ? status : ''}
             last={m.id === lastBot?.id}
             busy={busy}
+            noRetry={noRetry}
             onReply={send}
             onRetry={() => retry(m.id)}
             onAccess={() => setAskAccess(true)}
@@ -251,7 +322,10 @@ export default function AdvisorView({ state, onAddToPlan }: {
           ? <button type="button" className="adv-send" aria-label="Zastavit odpověď" title="Zastavit" onClick={() => abortRef.current?.abort()}><Square size={12} fill="currentColor" /></button>
           : <button type="submit" className="adv-send" aria-label="Odeslat" disabled={!draft.trim()}><ArrowUp size={16} /></button>}
       </form>
-      {backend?.backend === 'claude-code' && backend.loggedIn === false && <p className="chat-hint adv-login">
+      {store.local
+        ? <LocalLine state={local} onConnect={() => void checkLocal(true)} onLeave={leaveLocal} />
+        : backend?.backend === null && !ON_LOCAL_PAGE && <LocalOffer state={local} onConnect={() => void checkLocal(true)} />}
+      {current?.backend === 'claude-code' && current.loggedIn === false && <p className="chat-hint adv-login">
         Claude Code na tvém počítači není přihlášený. V terminálu spusť <code>claude auth login</code> a pak se zeptej znovu.
       </p>}
       {remembered.length > 0 && <p className="chat-hint adv-privacy">
@@ -312,12 +386,13 @@ function Avatar() {
   </span>
 }
 
-function BotMessage({ message: m, state, status, last, busy, onReply, onRetry, onAccess, onAddToPlan }: {
+function BotMessage({ message: m, state, status, last, busy, noRetry, onReply, onRetry, onAccess, onAddToPlan }: {
   message: ChatMessage
   state: StudyState
   status: string
   last: boolean
   busy: boolean
+  noRetry: string[]
   onReply: (text: string) => void
   onRetry: () => void
   onAccess: () => void
@@ -340,7 +415,7 @@ function BotMessage({ message: m, state, status, last, busy, onReply, onRetry, o
         <div>{m.error || 'Poradce narazil na chybu.'}</div>
         {m.errorCode === 'unauthorized'
           ? <button type="button" className="btn" onClick={onAccess}>Zadat kód</button>
-          : last && !['no_key', 'no_claude', 'refusal', 'lockdown'].includes(m.errorCode ?? '') && <button type="button" className="btn" disabled={busy} onClick={onRetry}>Zkusit znovu</button>}
+          : last && !noRetry.includes(m.errorCode ?? '') && <button type="button" className="btn" disabled={busy} onClick={onRetry}>Zkusit znovu</button>}
       </div>}
       {last && !busy && m.status === 'done' && !!m.replies?.length && <div className="quick-replies">
         {m.replies.map(r => <button type="button" key={r} className="adv-reply" onClick={() => onReply(r)}>{r}</button>)}
@@ -457,6 +532,40 @@ function SuggestionRow({ item, semester, state, primary, onAddToPlan }: {
     </details>
     {action}
   </li>
+}
+
+// ---- Claude Code on this computer -----------------------------------------------------------
+
+/** Why the dev server on this computer does not answer, in one short sentence. */
+function localProblem(state: LocalState | null): string | null {
+  if (!state) return null
+  if (state.link === 'down') return 'Na tomhle počítači neběží npm run dev.'
+  if (state.link === 'blocked') return 'Prohlížeč tomuhle webu zakázal přístup k tvému počítači. Povol ho v nastavení webu u adresního řádku.'
+  if (state.link === 'none') return state.error || 'Poradce na tomhle počítači nemá Clauda.'
+  return null
+}
+
+/** Offered when this deployment's advisor has no backend (no API key on Vercel). */
+function LocalOffer({ state, onConnect }: { state: LocalState | null; onConnect: () => void }) {
+  const problem = localProblem(state)
+  return <div className="adv-local">
+    <button type="button" className="btn" disabled={state?.link === 'checking'} onClick={onConnect}><Laptop size={14} />Použít Claude Code na tomto počítači</button>
+    <span className={problem ? 'warn-text' : ''} role="status">{state?.link === 'checking' ? 'Hledám…' : problem ?? 'Musí na něm běžet npm run dev.'}</span>
+  </div>
+}
+
+/** Which backend answers once the user chose this computer, quietly; louder when it does not. */
+function LocalLine({ state, onConnect, onLeave }: { state: LocalState | null; onConnect: () => void; onLeave: () => void }) {
+  const problem = localProblem(state)
+  const leave = <button type="button" className="link-btn" onClick={onLeave}>Přepnout zpět</button>
+  if (!state || state.link === 'checking') return <p className="chat-hint adv-via"><Laptop size={12} />Hledám Claude Code na tomhle počítači… · {leave}</p>
+  if (state.link === 'ok') return <p className="chat-hint adv-via">
+    <Laptop size={12} />Odpovídá {state.status.backend === 'api' ? 'Claude API přes tenhle počítač' : 'Claude Code na tomhle počítači'} · {leave}
+  </p>
+  return <p className="chat-hint adv-via" role="status">
+    <Laptop size={12} />{state.link === 'ask' ? 'Poradce jede přes Claude Code na tomhle počítači.' : <span className="warn-text">{problem}</span>}{' '}
+    <button type="button" className="link-btn" onClick={onConnect}>{state.link === 'ask' ? 'Připojit' : 'Zkusit znovu'}</button> · {leave}
+  </p>
 }
 
 // ---- Access code ----------------------------------------------------------------------------

@@ -18,11 +18,16 @@ function catalogueApi() {
           const abort = new AbortController()
           res.on('close', () => { if (!res.writableFinished) abort.abort() })
           const headers = { 'content-type': req.headers['content-type'] || '' }
-          // Authorization for the advisor; Origin and the preflight headers for CORS (server/cors.ts).
-          for (const name of ['authorization', 'origin', 'access-control-request-method', 'access-control-request-headers']) {
+          // Authorization for the advisor; Origin, Sec-Fetch-Site and the preflight headers for CORS
+          // and the POST guard (server/cors.ts).
+          for (const name of ['authorization', 'origin', 'sec-fetch-site', 'access-control-request-method', 'access-control-request-headers', 'access-control-request-private-network']) {
             if (req.headers[name]) headers[name] = req.headers[name]
           }
-          const response = await handleApi(new Request(new URL(req.url, 'http://127.0.0.1'), { method: req.method, headers, body, signal: abort.signal }))
+          // The URL carries the Host the browser used (127.0.0.1:5173, localhost:5173), so the POST
+          // guard sees the dev server's own page as same-origin. Vite's host check runs before this
+          // middleware and refuses any other host name, which keeps DNS rebinding out.
+          const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`)
+          const response = await handleApi(new Request(url, { method: req.method, headers, body, signal: abort.signal }))
           res.statusCode = response.status
           response.headers.forEach((value, key) => res.setHeader(key, value))
           // Pass the body through as it arrives: the advisor streams NDJSON, the other routes send one chunk.
@@ -38,6 +43,13 @@ function catalogueApi() {
             res.end()
           }
         } catch (error) {
+          // The browser went away mid-request (a reload, navigation, a cancelled fetch): nobody is
+          // left to answer, and passing it on would put Vite's error overlay over the next page.
+          const gone = req.destroyed || res.destroyed || error?.code === 'ECONNRESET' || error?.message === 'aborted' || error?.name === 'AbortError'
+          if (gone || res.headersSent) {
+            if (!res.writableEnded) res.end()
+            return
+          }
           next(error)
         }
       })
@@ -48,8 +60,9 @@ function catalogueApi() {
 export default defineConfig(({ mode }) => {
   // Server secrets for the dev server's /api come from frontend/.env.local (git-ignored):
   // KOSAPI_* for KOSapi, ANTHROPIC_* and ADVISOR_* for the advisor, API_ALLOWED_ORIGINS for CORS.
-  // They are loaded only into the server process. The bundle sees only VITE_* variables: just
-  // VITE_API_BASE, which the GitHub Pages build sets to the Vercel deployment (src/lib/api.ts).
+  // They are loaded only into the server process. The bundle sees only VITE_* variables:
+  // VITE_API_BASE, which the GitHub Pages build sets to the Vercel deployment, and VITE_LOCAL_API,
+  // the dev server the hosted advisor can switch to (src/lib/api.ts).
   Object.assign(process.env, loadEnv(mode, process.cwd(), ['KOSAPI_', 'ANTHROPIC_', 'ADVISOR_', 'API_ALLOWED_ORIGINS']))
   return {
     plugins: [react(), catalogueApi()],

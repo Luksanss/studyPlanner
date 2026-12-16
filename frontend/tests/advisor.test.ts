@@ -136,6 +136,12 @@ test('Stored conversation: malformed data is dropped, a stuck stream becomes int
   assert.equal(back.messages[1].status, 'interrupted')
 })
 
+test('Stored conversation: the choice of Claude Code on this computer survives, anything but true means no', () => {
+  assert.equal(emptyStore().local, false)
+  assert.equal(parseStore(serializeStore({ ...emptyStore(), local: true })).local, true)
+  for (const local of ['true', 1, null, undefined]) assert.equal(parseStore(JSON.stringify({ ...emptyStore(), local })).local, false, String(local))
+})
+
 test('Remembered preferences are merged without duplicates', () => {
   const p = mergeProfile({ ...emptyProfile(), likes: ['Signály'] }, { type: 'memory', likes: ['signály', 'programování'], selfStudyHours: 5, note: 'Pracuje 20 h týdně.' })
   assert.deepEqual(p.likes, ['Signály', 'programování'])

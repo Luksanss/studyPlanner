@@ -10,14 +10,17 @@
 //   POST /api/advisor           the study advisor chat, streamed as NDJSON (server/advisor.ts)
 //
 // Every route answers OPTIONS preflights and adds CORS headers for the allowed origins only
-// (server/cors.ts), so the GitHub Pages build can call the Vercel deployment.
+// (server/cors.ts), so the GitHub Pages build can call the Vercel deployment and the hosted
+// advisor can call `npm run dev` on the user's computer. Every POST must come from an allowed or
+// the server's own origin and be declared as JSON (postGuard), so no foreign page can trigger the
+// advisor or the feed proxy with a "simple" request.
 
 import type { SourceResponse } from '../src/lib/sourceTypes.ts'
 import { COURSE_CODE, fetchCourse, fetchCourseIndex, fetchPlan, HttpError, PLAN_ID, searchIndex } from './bilakniha.ts'
 import { fetchFeed, isFeedKind } from './feeds.ts'
 import { kosStatus } from './kosapi.ts'
 import { handleAdvisor } from './advisor.ts'
-import { preflight, withCors } from './cors.ts'
+import { postGuard, preflight, withCors } from './cors.ts'
 
 /** Bílá kniha regenerates once a night, so half a day of caching loses nothing. */
 const TTL_MS = 12 * 60 * 60 * 1000
@@ -51,6 +54,8 @@ function envelope<T>(data: T, generatedAt: string | null): SourceResponse<T> {
 
 export async function handleApi(request: Request): Promise<Response> {
   if (request.method === 'OPTIONS') return preflight(request)
+  const refused = postGuard(request)
+  if (refused) return withCors(request, json(refused.status, { error: refused.error, code: 'refused' }))
   return withCors(request, await respond(request))
 }
 
