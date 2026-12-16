@@ -70,7 +70,7 @@ export default function Overview({ state: s, feeds, onAction, onCourse, onOpenPl
         {feeds.urls.timetable || feeds.urls.deadlines ? <>
           {feeds.urls.timetable && <TodayCard state={feeds.timetable} onFix={onSettings} onCourse={onCourse} known={new Set(s.courses.map(c => c.code))} />}
           {feeds.urls.deadlines && <DeadlinesCard state={feeds.deadlines} onFix={onSettings} onCourse={onCourse} known={new Set(s.courses.map(c => c.code))} names={new Map(s.courses.map(c => [c.code, c.name]))} />}
-        </> : <div className="connect" style={{ alignSelf: 'start', gridColumn: 'span 2' }}>
+        </> : <div className="connect now-connect">
           <Info size={16} />
           <div>Připoj rozvrh z HUB a termíny z Moodlu, ukážu ti tu dnešní výuku a blížící se odevzdávky.</div>
           <button type="button" className="link-btn" onClick={onSettings}>Připojit</button>
@@ -112,14 +112,22 @@ export default function Overview({ state: s, feeds, onAction, onCourse, onOpenPl
   }
 }
 
+/** Issues shown per group before "Zobrazit další"; the list is ordered by what matters most. */
+const ISSUES_SHOWN = 5
+
 function IssueGroup({ title, kind, items, onAction }: { title: string; kind: Issue['kind']; items: Issue[]; onAction: (a: IssueAction) => void }) {
+  const [all, setAll] = useState(false)
+  const hidden = all ? 0 : Math.max(0, items.length - ISSUES_SHOWN)
   return <>
     <div className={`issue-group ${kind}`}>{title}<span className="mono muted" style={{ fontWeight: 500 }}>{items.length}</span></div>
-    {items.map((issue, i) => <div className="issue" key={i}>
+    {(hidden ? items.slice(0, ISSUES_SHOWN) : items).map((issue, i) => <div className="issue" key={i}>
       {kind === 'risk' ? <AlertTriangle size={16} color="#B34A0A" /> : <Info size={16} color="#5E6166" />}
       <span className="issue-text"><strong>{issue.title}</strong><span>{issue.detail}</span></span>
       <button type="button" className="btn" onClick={() => onAction(issue.action)}>{issue.action.label}</button>
     </div>)}
+    {items.length > ISSUES_SHOWN && <button type="button" className="issue-more link-btn" aria-expanded={all} onClick={() => setAll(!all)}>
+      {all ? 'Zobrazit méně' : `Zobrazit další (${hidden})`}
+    </button>}
   </>
 }
 

@@ -46,6 +46,13 @@ table.results-table .status { gap: 6px; }
 
 @media (max-width: 760px) {
   .results-note { margin-left: 0; }
+  /* Phones: subject, credits, grade and result fit the screen without sideways scrolling.
+     Code, role, completion, assessment, date and teacher are in the course detail (tap a
+     row), and each row's accessible name still carries everything. */
+  table.results-table { min-width: 0; }
+  table.results-table :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(5), :nth-child(6), :nth-child(8), :nth-child(9)) { display: none; }
+  table.results-table thead th { width: auto !important; }
+  table.results-table tbody td, table.results-table tbody th { padding: 9px 10px; }
   /* Keeps the four segments on one line at 390 px with two-digit counts. */
   .results-tools .segmented button { gap: 5px; padding: 0 8px; font-size: 12.5px; }
 }

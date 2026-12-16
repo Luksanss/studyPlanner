@@ -29,7 +29,7 @@ export default function Header({ view, name, importedAt, onView, onImport }: {
     </nav>
     <div className="topbar-end">
       {importedAt && <span className="topbar-note">Výpis {fromDate(importedAt)}</span>}
-      <button type="button" className="btn" onClick={onImport}><Upload size={14} />Nahrát nový výpis (PDF)</button>
+      <button type="button" className="btn topbar-import" aria-label="Nahrát nový výpis (PDF)" title="Nahrát nový výpis (PDF)" onClick={onImport}><Upload size={14} /><span className="topbar-import-label">Nahrát nový výpis (PDF)</span></button>
       <button type="button" className="avatar" aria-label={`Nastavení (profil ${name})`} aria-current={view === 'settings' ? 'page' : undefined} onClick={() => onView('settings')}>{initial}</button>
     </div>
   </header>

@@ -146,6 +146,7 @@ h1, h2, h3 { margin: 0; }
 .issue-group { display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--subtle); font-size: 12px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--divider); }
 .issue-group:first-child { border-top: 0; }
 .issue-group.risk { color: var(--orange); }
+.issue-more { width: 100%; justify-content: flex-start; padding: 10px 16px 10px 44px; border-top: 1px solid var(--divider); }
 .issue { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--divider); }
 .issue > svg { flex: none; }
 .issue-text { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
@@ -171,6 +172,10 @@ h1, h2, h3 { margin: 0; }
 .feed-error > div { flex: 1; }
 .connect { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); font-size: 13px; color: var(--muted); }
 .connect > div { flex: 1; }
+/* With no calendars, the hint fills the rest of the row next to "Předměty" (2 or 3 columns),
+   rather than dropping below it and leaving half the row empty. One column: under it. */
+.now-connect { align-self: start; grid-column: 2 / -1; }
+@media (max-width: 700px) { .now-connect { grid-column: auto; } }
 .timeline { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px; }
 .sem-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); text-align: left; cursor: pointer; min-width: 0; }
 .sem-card:hover { border-color: var(--strong-line); }
@@ -411,6 +416,14 @@ dialog.dialog.wide { width: min(760px, calc(100vw - 32px)); }
 @media (max-width: 760px) {
   .topbar { padding: 0 16px; column-gap: 12px; }
   .topbar-note { display: none; }
+  /* Phones: logo, upload and profile on the first row, the four tabs on the second, so the
+     sticky header takes two rows instead of three. The upload button keeps its name for
+     screen readers (aria-label) and shows only its icon. */
+  .topbar-end { order: 2; padding: 8px 0; gap: 8px; }
+  .topbar .nav { order: 3; width: 100%; margin-top: -4px; }
+  .topbar .nav button { flex: 1; justify-content: center; padding: 10px 4px; }
+  .topbar-import { width: 32px; padding: 0; }
+  .topbar-import-label { display: none; }
   .page { padding: 24px 16px 48px; gap: 32px; }
   .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; width: 100%; }
   .stats > div { padding: 0; border-left: 0; }

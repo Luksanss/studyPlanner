@@ -8,6 +8,8 @@
 }
 
 .plan-page .plan-legend .link-btn { font-size: inherit; }
+/* The divider between roles and load ends a wrapped line on phones; the wrap divides enough. */
+@media (max-width: 560px) { .plan-page .plan-legend .sep { display: none; } }
 .plan-page .side-head .link-btn { font-size: 12px; }
 
 /* Semester columns: 4, 2 or 1 per row, never 3 + 1 (auto-fit would give that around 1024 and 1300 px). */
