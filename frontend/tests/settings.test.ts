@@ -37,7 +37,7 @@ test('Numbers: Czech decimal comma both ways, empty is null, junk is NaN', () =>
   assert.equal(parseNumber(' 20 '), 20)
   assert.equal(parseNumber(''), null)
   assert.ok(Number.isNaN(parseNumber('2e1')))
-  assert.ok(Number.isNaN(parseNumber('-3')))
+  assert.equal(parseNumber('-3'), -3, 'a negative is still a number; the fields report the range')
   assert.equal(formatNumber(22.5), '22,5')
   assert.equal(formatNumber(null), '')
 })
@@ -65,6 +65,23 @@ test('Settings draft: an invalid field keeps its saved value and reports, the ot
   assert.match(applySettingsDraft(base, { ...settingsDraft(base), name: 'x'.repeat(61) }).errors.name ?? '', /60/)
   assert.match(applySettingsDraft(base, { ...settingsDraft(base), workHours: '' }).errors.workHours ?? '', /klidně 0/)
   assert.match(applySettingsDraft(base, { ...settingsDraft(base), weekBudget: '200' }).errors.weekBudget ?? '', /prázdné/)
+})
+
+test('Settings draft: negative, zero and too-low values get a range message, not "Zadej číslo"', () => {
+  const base = { ...initialState().settings, workHours: 20, weekBudget: 50 }
+  const errors = (patch: Partial<Record<'workHours' | 'weekBudget' | 'lessonMinutes', string>>) =>
+    applySettingsDraft(base, { ...settingsDraft(base), ...patch }).errors
+  assert.equal(errors({ workHours: '-5' }).workHours, 'Zadej 0 až 100 hodin.')
+  assert.equal(errors({ weekBudget: '-5' }).weekBudget, 'Zadej 1 až 168 hodin, nebo pole nech prázdné.')
+  assert.equal(errors({ weekBudget: '0' }).weekBudget, 'Zadej 1 až 168 hodin, nebo pole nech prázdné.')
+  assert.equal(errors({ lessonMinutes: '-45' }).lessonMinutes, 'Zadej 1 až 120 minut.')
+  // The limit is work + school, so below the work hours every semester would be "over".
+  const low = applySettingsDraft(base, { ...settingsDraft(base), weekBudget: '15' })
+  assert.equal(low.errors.weekBudget, 'Limit je práce + škola, zadej aspoň 20 h.')
+  assert.equal(low.settings.weekBudget, 50, 'the saved limit stays')
+  assert.equal(errors({ workHours: '22,5', weekBudget: '22' }).weekBudget, 'Limit je práce + škola, zadej aspoň 22,5 h.', 'compared with the work hours being typed')
+  assert.deepEqual(errors({ weekBudget: '20' }), {}, 'equal to the work hours is allowed')
+  assert.deepEqual(errors({ workHours: 'x', weekBudget: '30' }), { workHours: 'Zadej číslo, třeba 20.' }, 'an invalid work field compares with the saved hours')
 })
 
 test('Settings comparison sees every field', () => {
@@ -96,6 +113,14 @@ test('Preview semesters: earned of enrolled per semester, the running one shows 
   assert.deepEqual(rows.map(r => r.label), ['Zima 2024/25', 'Léto 2024/25', 'Léto 2025/26', 'Zima 2026/27'])
   assert.deepEqual(rows.map(semesterCreditsText), ['13 / 13', '0 / 5', '0 / 5', 'zapsáno 3'])
   assert.equal(rows[0].courses, 2)
+})
+
+test('Preview semesters: a pre-enrolled future semester shows what is enrolled, not "0 / N"', () => {
+  const p = transcript()
+  p.enrollments = [...p.enrollments, enrollment('B0B01STP', 'B262', '', 5, 'Z,ZK', ''), enrollment('BBPROJ4', 'B262', '', 4, 'KZ', '')]
+  const future = previewSemesters(p).find(r => r.id === 'B262')!
+  assert.equal(future.pending, true)
+  assert.equal(semesterCreditsText(future), 'zapsáno 9')
 })
 
 test('Preview semesters: once the running semester has results it shows them like the others', () => {

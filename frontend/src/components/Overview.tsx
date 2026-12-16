@@ -108,6 +108,8 @@ export default function Overview({ state: s, feeds, onAction, onCourse, onOpenPl
     if (t.toRepeat) return `${t.toRepeat} k opakování`
     if (t.passedLater) return `${t.passedLater} ${plural(t.passedLater, 'splněn', 'splněny', 'splněno')} později`
     if (t.noResultCredits) return `${t.noResultCredits} kr. bez výsledku`
+    // A 0-credit course (English) without a result has no credits to show, but is not "vše splněno".
+    if (t.noResultCount) return `${t.noResultCount} ${plural(t.noResultCount, 'předmět', 'předměty', 'předmětů')} bez výsledku`
     return 'vše splněno'
   }
 }

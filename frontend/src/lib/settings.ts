@@ -20,11 +20,11 @@ export function formatNumber(value: number | null) {
   return value === null ? '' : String(value).replace('.', ',')
 }
 
-/** "22,5" or "22.5" → 22.5; "" → null; anything else → NaN. */
+/** "22,5" or "22.5" → 22.5; "-5" → -5 (the fields report the range); "" → null; anything else → NaN. */
 export function parseNumber(text: string) {
   const value = text.trim()
   if (!value) return null
-  if (!/^\d+([.,]\d+)?$/.test(value)) return NaN
+  if (!/^-?\d+([.,]\d+)?$/.test(value)) return NaN
   return Number(value.replace(',', '.'))
 }
 
@@ -50,7 +50,7 @@ function checkWorkHours(text: string): Checked<number> {
   const n = parseNumber(text)
   if (n === null) return { error: 'Vyplň hodiny práce, klidně 0.' }
   if (Number.isNaN(n)) return { error: 'Zadej číslo, třeba 20.' }
-  if (n > 100) return { error: 'Zadej 0 až 100 hodin.' }
+  if (n < 0 || n > 100) return { error: 'Zadej 0 až 100 hodin.' }
   return { value: n }
 }
 
@@ -85,6 +85,8 @@ export function applySettingsDraft(base: Settings, draft: SettingsDraft): { sett
   else settings.workHours = work.value
   const budget = checkWeekBudget(draft.weekBudget)
   if (budget.error !== undefined) errors.weekBudget = budget.error
+  // The limit is work + school, so one below the work hours would put every semester over it.
+  else if (budget.value !== null && budget.value < settings.workHours) errors.weekBudget = `Limit je práce + škola, zadej aspoň ${formatNumber(settings.workHours)} h.`
   else settings.weekBudget = budget.value
   const lesson = checkLessonMinutes(draft.lessonMinutes)
   if (lesson.error !== undefined) errors.lessonMinutes = lesson.error
@@ -129,7 +131,7 @@ export interface PreviewSemester {
   earned: number
   /** Credits of everything enrolled in that semester. */
   enrolled: number
-  /** The running semester with no results yet: shows what is enrolled, not "0 / N". */
+  /** The running or a pre-enrolled future semester with no results yet: shows what is enrolled, not "0 / N". */
   pending: boolean
 }
 
@@ -145,7 +147,7 @@ export function previewSemesters(preview: Pick<ImportPreview, 'enrollments'>, cu
     rows.set(e.semester, row)
   }
   return [...rows.values()]
-    .map(row => ({ ...row, pending: row.id === current && !withResult.has(row.id) }))
+    .map(row => ({ ...row, pending: row.id >= current && !withResult.has(row.id) }))
     .sort((a, b) => a.id.localeCompare(b.id))
 }
 

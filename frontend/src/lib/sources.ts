@@ -5,6 +5,7 @@
 import { anketaLink, isAutoAnketaLink, type Course, type Group, type Role, type StudyState } from './model.ts'
 import type { SourceCourse, SourcePlan, SourceResponse } from './sourceTypes.ts'
 import { apiUrl } from './api.ts'
+import { plural } from './insights.ts'
 
 /** BIO 2018, the plan the app's group rules follow (model.ts PLAN_URL). */
 export const DEFAULT_PLAN_ID = '30018325'
@@ -144,11 +145,13 @@ export function catalogueIsStale(state: StudyState, now = Date.now()) {
   return !Number.isFinite(at) || now - at > SYNC_MAX_AGE_MS
 }
 
+/** "1 upraven, 2 doplněny, 5 přidáno": the counts are courses (předměty), so the verb agrees with each. */
 export function describeChanges(changes: CourseChange[]) {
   const count = (kind: CourseChange['kind']) => changes.filter(c => c.kind === kind).length
-  const parts = [[count('updated'), 'upraveno'], [count('filled'), 'doplněno'], [count('added'), 'přidáno']]
+  const parts = ([['updated', 'upraven'], ['filled', 'doplněn'], ['added', 'přidán']] as const)
+    .map(([kind, stem]) => [count(kind), stem] as const)
     .filter(([n]) => n)
-    .map(([n, label]) => `${n} ${label}`)
+    .map(([n, stem]) => `${n} ${plural(n, stem, `${stem}y`, `${stem}o`)}`)
   return parts.length ? parts.join(', ') : 'beze změn'
 }
 

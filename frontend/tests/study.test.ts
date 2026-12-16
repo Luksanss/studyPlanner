@@ -16,3 +16,20 @@ test('PDF parser preserves wrapped names',()=>{const p=pdf();p[0].items.push({st
 test('Full PDF snapshot replaces removed results and repeated import is idempotent',()=>{const first=parseKosPdf(pdf());let s=mergeImport(initialState(),first);s=mergeImport(s,first);assert.equal(s.enrollments.length,2);s.plans[0].placements.BBAP20='B272';const corrected=parseKosPdf(pdf('F',0));s=mergeImport(s,corrected);assert.equal(earnedCredits(s),0);assert.equal(s.plans[0].placements.BBAP20,'B272')})
 test('Invalid backup and unsupported files fail without touching the input state',()=>{const s=initialState();const before=JSON.stringify(s);assert.throws(()=>parseJsonImport('{bad'));assert.throws(()=>parseJsonImport(JSON.stringify({...s,settings:{...s.settings,name:42}})));assert.throws(()=>parseJsonImport(JSON.stringify({subjects:[{name:'Invalid',code:'X1',credits:-1,type:'P'}],semesterCount:4})));const bad=structuredClone(s);bad.plans[0].placements.BBAP20='B999';assert.throws(()=>validateState(bad));assert.equal(JSON.stringify(s),before)})
 test('Full backup round trip retains all state and strips unsafe outbound links',()=>{const s=initialState();s.courses[0].kosLink='javascript:alert(1)';const p=parseJsonImport(JSON.stringify(s));assert.equal(p.backup?.courses[0].kosLink,'');assert.equal(p.backup?.settings.workHours,20)})
+
+test('The limit in a move warning is written with a Czech decimal comma', () => {
+  const s = initialState()
+  s.settings.weekBudget = 22.5
+  assert.match(moveWarnings(s, 'B0B01LAGA', 'B261').join(' '), /nad tvým limitem 22,5 h\./)
+})
+
+test('A backup whose course note is not text is refused; text notes and no note load', () => {
+  const s = initialState()
+  s.courses[0].note = 'moje poznámka'
+  assert.equal(validateState(structuredClone(s)).courses[0].note, 'moje poznámka')
+  const bad = JSON.parse(JSON.stringify(s))
+  bad.courses[0].note = { text: 'x' }
+  assert.throws(() => parseJsonImport(JSON.stringify(bad)), /poznámka/)
+  delete s.courses[0].note
+  assert.doesNotThrow(() => validateState(structuredClone(s)))
+})

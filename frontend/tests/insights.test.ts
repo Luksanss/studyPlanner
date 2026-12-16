@@ -132,3 +132,45 @@ test('Generated Anketa links move to the new app; links the user typed stay', ()
   assert.equal(after.courses.find(c => c.code === 'B0B01LAGA')!.surveyLink, 'https://example.test/moje-anketa')
 })
 
+
+test('Group shortfalls open the pool on the tab that holds the missing courses', () => {
+  const s = study()
+  delete s.plans[0].placements.BBAP20
+  const list = issues(s)
+  const action = (prefix: string) => list.find(i => i.title.startsWith(prefix))?.action
+  assert.deepEqual(action('Odborné povinně volitelné'), { to: 'pool', role: 'PV', label: 'Vybrat předmět' })
+  // Compulsory, thesis and English courses are not on the PV tab the pool otherwise opens on.
+  for (const prefix of ['Povinné předměty', 'Bakalářská práce', 'Angličtina', 'Programování', 'Úvod do inženýrství']) {
+    assert.deepEqual(action(prefix), { to: 'pool', role: 'all', label: 'Naplánovat' }, prefix)
+  }
+})
+
+test('Unknown teaching hours never add to the weekly load, even when stale numbers remain', () => {
+  const s = study()
+  // E.g. a V1 import's typed hours that a later sync marked unverified (KOS gives "4s").
+  s.courses = s.courses.map(c => c.code === 'BBPROJ4' ? { ...c, lectures: 2, practices: 2, labs: 0, hoursKnown: false } : c)
+  s.plans[0].placements = { BBPROJ4: 'B262' }
+  const load = semesterLoad(s, 'B262')
+  assert.equal(load.teaching, 0)
+  assert.equal(load.unknownTeaching, 1)
+})
+
+test('A credit condition on a single course is checked, not dropped', () => {
+  const s = study()
+  const drn = s.courses.find(c => c.code === 'B0B01DRN')!
+  drn.requisites = ['Podmínkou zápisu na předmět B0B01DRN je, že student získal v některém z předchozích semestrů zápočet z předmětu B0B01MA1A']
+  assert.deepEqual(parseRequisites(drn).map(r => [r.kind, r.code, r.group]), [['credit-earlier', 'B0B01MA1A', null]])
+  assert.equal(checkRequisites(s, drn, 'B262')[0].status, 'missing', 'MA1A was enrolled in B241 without a zápočet')
+  s.enrollments.push(enrollment('B0B01MA1A', 'B252', '', 6, 'Z,ZK', 'Z'))
+  assert.equal(checkRequisites(s, drn, 'B262')[0].status, 'credit')
+  const short = { ...drn, requisites: ['Podmínkou zápisu je zápočet z B0B01MA1A.'] }
+  assert.equal(parseRequisites(short)[0]?.code, 'B0B01MA1A')
+})
+
+test('Timeline counts courses without a result, so a 0-credit one is not lost', () => {
+  const s = study()
+  s.enrollments.push(enrollment('B0B04B2Z', 'B242', '', 0, 'ZK', ''))
+  const b242 = timeline(s).find(t => t.id === 'B242')!
+  assert.deepEqual([b242.noResultCredits, b242.noResultCount], [0, 1])
+  assert.equal(timeline(s).find(t => t.id === 'B241')!.noResultCount, 1, 'MA1A has no result in B241')
+})

@@ -7,7 +7,7 @@ import {
   applyHours, applyManual, attemptState, hoursByHand, weeklyHours, blankCourse, completionText, courseDeadlines, courseHistory, courseLinks, courseMeta,
   groupOptions, historyLine, hoursDraft, hoursProblem, hoursUserOwned, kosExtentKnown, historyText, historyTitle, isOffCatalogue, lastOfferedText, manualDraft, manualProblem,
   manualRange, metaText, offlineCourse, parseSelfStudy, placementOptions, recommendedText, requisiteSummary,
-  requisiteText, seasonText, selfStudyInput, webLinkLabel,
+  requisiteText, seasonText, selfStudyInput, webLinkLabel, whereIs,
 } from '../src/lib/course.ts'
 import type { FeedEvent } from '../src/lib/sourceTypes.ts'
 
@@ -224,4 +224,18 @@ test('Hand-entered hours are marked, so a legacy 0 h is not shown as the user\'s
   const manual = applyManual(blankCourse('BV002FC'), { ...manualDraft(blankCourse('BV002FC')), name: 'Fyzikální čtvrtky', credits: '1', lectures: '2' })
   assert.equal(manual.hoursSource, 'user', 'the off-catalogue form marks typed hours too')
   assert.equal(applyManual(manual, { ...manualDraft(manual), lectures: '', practices: '', labs: '' }).hoursSource, undefined)
+})
+
+test('Where an existing course is, in a sentence that declines the semester', () => {
+  const s = study()
+  assert.equal(whereIs(s, 'B0B01LAGA', undefined), 'Máš ho splněný.')
+  assert.equal(whereIs(s, 'BAB31GEN', 'B261'), 'Máš ho v plánu na zimu 2026/27.')
+  assert.equal(whereIs(s, 'B0B01STP', 'B262'), 'Máš ho v plánu na léto 2026/27.')
+  assert.equal(whereIs(s, 'B0B01DRN', null), 'Máš ho v zásobníku.')
+})
+
+test('A pre-enrolled future semester reads "zapsáno" in the history, only the current one "probíhá"', () => {
+  assert.equal(historyLine(enrollment('B0B01STP', 'B262', '', 5, 'Z,ZK', '')).result, 'zapsáno')
+  assert.equal(historyLine(enrollment('BAB31GEN', 'B261', '', 3, 'ZK', '')).result, 'probíhá')
+  assert.equal(historyLine(enrollment('B0B01MA1A', 'B241', '', 6, 'Z,ZK', '')).result, 'bez výsledku')
 })

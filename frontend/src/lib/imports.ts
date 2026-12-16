@@ -1,5 +1,5 @@
 import { CATALOGUE } from './catalogue.ts'
-import { cleanCode, earnedCredits, isPassed, safeUrl, SEMESTERS, validateState, type Course, type Enrollment, type Role, type StudyState } from './model.ts'
+import { cleanCode, earnedCredits, isAutoAnketaLink, isPassed, migrate, safeUrl, SEMESTERS, validateState, type Course, type Enrollment, type Role, type StudyState } from './model.ts'
 export interface PdfItem {str:string;x:number;y:number}
 export interface ImportPreview {kind:'results'|'legacy'|'backup';courses:Course[];enrollments:Enrollment[];official?:StudyState['official'];placements?:Record<string,string|null>;backup?:StudyState;notes:string[];source:string}
 const extraRoles:Record<string,Role>={BEZB:'P',BEZZ:'P'}
@@ -24,19 +24,26 @@ export function parseKosPdf(pages:{items:PdfItem[]}[],source='Výpis KOS (PDF)')
  notes.push('PDF neobsahuje roli P/PV/V. Pro známé předměty se použije katalog BIO 2018; ostatní lze upravit v detailu.')
  return {kind:'results',courses,enrollments,official,notes,source}
 }
-export function parseJsonImport(text:string):ImportPreview {let data:unknown;try{data=JSON.parse(text)}catch{throw new Error('Soubor není platný JSON.')}const d=data as Record<string,unknown>;if(d?.schemaVersion===2){const backup=validateState(data);return {kind:'backup',courses:backup.courses,enrollments:backup.enrollments,backup,notes:['Obnovení zálohy nahradí všechny výsledky, plány a nastavení v tomto prohlížeči.'],source:'Záloha Semester V2'}}
+export function parseJsonImport(text:string):ImportPreview {let data:unknown;try{data=JSON.parse(text)}catch{throw new Error('Soubor není platný JSON.')}const d=data as Record<string,unknown>;if(d?.schemaVersion===2){const backup=migrate(validateState(data));return {kind:'backup',courses:backup.courses,enrollments:backup.enrollments,backup,notes:['Obnovení zálohy nahradí všechny výsledky, plány a nastavení v tomto prohlížeči.'],source:'Záloha Semester V2'}}
  if(!d||!Array.isArray(d.subjects))throw new Error('Podporujeme zálohu V2 nebo JSON export z původního Semester Planneru.')
  if(d.subjects.length>3000||!Number.isInteger(d.semesterCount)||Number(d.semesterCount)<1||Number(d.semesterCount)>50)throw new Error('Neplatný počet semestrů nebo předmětů ve V1.')
  const courses:Course[]=[],placements:Record<string,string|null>={},notes:string[]=[];for(const raw of d.subjects){const v=raw as Record<string,unknown>;if(typeof v.code!=='string'||typeof v.name!=='string'||!v.name.trim())throw new Error('Předmět ve V1 nemá název nebo kód.');const code=cleanCode(v.code);if(!/^[A-Z0-9][A-Z0-9-]{1,29}$/.test(code))throw new Error(`Nerozpoznaný kód: ${code}. Oprav ho ve V1 nebo v JSON souboru.`);const credits=Number(v.credits);if(!Number.isFinite(credits)||credits<0||credits>999||!['P','PV','V'].includes(String(v.type)))throw new Error(`Neplatné údaje předmětu ${code}.`);const known=CATALOGUE.find(c=>c.code===code),hours=(k:string)=>{const n=Number(v[k]??0);if(!Number.isFinite(n)||n<0||n>168)throw new Error(`Neplatné hodiny u ${code}.`);return n};const course:Course={...(known||unknownCourse(code,v.name,credits)),name:known?.name||v.name,credits,role:known?.role||(v.type as Role),season:known?.season||(['winter','summer','both'].includes(String(v.season))?v.season as Course['season']:'unknown'),lectures:hours('lectures'),practices:hours('practices'),labs:hours('labs'),selfStudy:hours('selfStudy')||null,hoursKnown:true,kosLink:safeUrl(String(v.kosLink||'')),surveyLink:safeUrl(String(v.surveyLink||''))};const existing=courses.find(c=>c.code===code);if(existing)notes.push(`${code}: duplicitní předmět byl sloučen.`);else courses.push(course);const sem=v.semesterId;if(sem!==null&&sem!==undefined){if(!Number.isInteger(sem)||Number(sem)<1)throw new Error(`Neplatný semestr u ${code}.`);if(Number(sem)<=4)placements[code]=SEMESTERS[Number(sem)-1].id;else notes.push(`${code}: semestr mimo čtyřsemestrální plán; předmět zůstane nezařazený.`)}else if(!(code in placements))placements[code]=null}
  notes.push('Semestry V1 1–4 se převedou na zimu 2026 až léto 2028. Hotové předměty zůstanou v historii a nezvýší plánované kredity.');return {kind:'legacy',courses,enrollments:[],placements,notes:[...new Set(notes)],source:'Plán z V1'}
 }
-export function mergeImport(s:StudyState,p:ImportPreview):StudyState {if(p.backup)return p.backup;const next=structuredClone(s);for(const c of p.courses){const i=next.courses.findIndex(x=>x.code===c.code);if(i<0)next.courses.push(c);else if(p.kind==='legacy')next.courses[i]={...next.courses[i],...c};else next.courses[i]={...next.courses[i],name:c.name,credits:c.credits}}
+export function mergeImport(s:StudyState,p:ImportPreview):StudyState {if(p.backup)return p.backup;const next=structuredClone(s);for(const c of p.courses){const i=next.courses.findIndex(x=>x.code===c.code);if(i<0)next.courses.push(c);else if(p.kind==='legacy')next.courses[i]=legacyCourse(next.courses[i],c);else if(!next.courses[i].syncedAt)next.courses[i]={...next.courses[i],name:c.name,credits:c.credits}}
  if(p.kind==='results')next.enrollments=[]
  for(const e of p.enrollments){const i=next.enrollments.findIndex(x=>x.id===e.id);if(i<0)next.enrollments.push(e);else next.enrollments[i]=e}if(p.official)next.official=p.official
- if(p.placements){const plan=next.plans.find(p=>p.id===next.activePlanId)!;plan.placements={...plan.placements,...p.placements}}
+ if(p.placements){const plan=next.plans.find(p=>p.id===next.activePlanId)!;for(const [code,sem] of Object.entries(p.placements))if(sem||!plan.placements[code])plan.placements[code]=sem}
  if(p.kind==='results'){const effect=importPlanEffect(s,p);if(effect.kind==='variant'){const active=next.plans.find(x=>x.id===next.activePlanId)!;const id=crypto.randomUUID();next.plans.push({id,name:effect.name,placements:{...active.placements,...effect.placements}});next.activePlanId=id}else if(effect.kind==='fill'){const active=next.plans.find(x=>x.id===next.activePlanId)!;active.placements={...active.placements,...effect.placements}}}
  if(p.kind==='results'&&p.official?.credits!==null&&p.official?.credits!==undefined&&earnedCredits(next)!==p.official.credits)throw new Error('Výsledný počet kreditů neodpovídá výpisu.')
  next.updatedAt=new Date().toISOString();validateState(next);return next}
+/**
+ * A V1 course onto one the study already has. V1 stored 0 h and '' links by default and has no
+ * groups, so its blanks never erase a value (self-study, survey or KOS link, group), and a course
+ * synced from Bílá kniha keeps the catalogue facts the source owns (docs/handoff.md); V1 then only
+ * fills user fields left empty.
+ */
+function legacyCourse(old:Course,v1:Course):Course{const own={group:old.group,selfStudy:old.selfStudy??v1.selfStudy,surveyLink:old.surveyLink&&!isAutoAnketaLink(old.surveyLink)?old.surveyLink:v1.surveyLink||old.surveyLink,kosLink:v1.kosLink||old.kosLink};return old.syncedAt?{...old,...own}:{...old,...v1,...own}}
 export function previewCredits(p:ImportPreview){if(p.backup)return earnedCredits(p.backup);const map=new Map<string,number>();p.enrollments.filter(isPassed).forEach(e=>map.set(e.code,e.credits));return [...map.values()].reduce((n,c)=>n+c,0)}
 
 /**
@@ -63,6 +70,8 @@ export type ImportPlanEffect =
  * overwritten: a new variant "Podle KOSu {date}" gets the enrollments and becomes active.
  */
 export function importPlanEffect(state: StudyState, preview: ImportPreview, today = new Date()): ImportPlanEffect {
+  // A backup restore replaces the plans as they are, and a V1 plan has no enrollments.
+  if (preview.kind !== 'results') return { kind: 'none', placements: {} }
   const placements = kosPlacements(preview.enrollments)
   const active = state.plans.find(x => x.id === state.activePlanId) ?? state.plans[0]
   const changed = Object.entries(placements).filter(([code, sem]) => active.placements[code] !== sem).length

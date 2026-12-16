@@ -151,10 +151,11 @@ export interface HistoryLine {
   tone: 'ok' | 'bad' | ''
 }
 
-/** "Zima 2025/26" + "zápočet N", "Léto 2025/26" + "E · 19. 6. 2026" */
+/** "Zima 2025/26" + "zápočet N", "Léto 2025/26" + "E · 19. 6. 2026", "Léto 2026/27" + "zapsáno" (pre-enrolled) */
 export function historyLine(e: Enrollment): HistoryLine {
   const date = e.date ? ` · ${e.date}` : ''
-  const result = e.grade ? `${e.grade}${date}` : e.assessment ? `zápočet ${e.assessment}${date}` : e.semester >= CURRENT_SEMESTER ? 'probíhá' : 'bez výsledku'
+  const pending = e.semester === CURRENT_SEMESTER ? 'probíhá' : e.semester > CURRENT_SEMESTER ? 'zapsáno' : 'bez výsledku'
+  const result = e.grade ? `${e.grade}${date}` : e.assessment ? `zápočet ${e.assessment}${date}` : pending
   const tone = isPassed(e) ? 'ok' : e.grade === 'F' || e.assessment === 'N' ? 'bad' : ''
   return { semester: semesterLabel(e.semester), result, tone }
 }
@@ -405,9 +406,9 @@ export function offlineCourse(code: string): Course | null {
   return hit ? { ...structuredClone(hit), surveyLink: hit.surveyLink || anketaLink(code, hit.offered) } : null
 }
 
-/** Where an existing course is: "v zásobníku", "v plánu na Zima 2026/27", "splněný". */
+/** Where an existing course is: "v zásobníku", "v plánu na zimu 2026/27", "splněný". */
 export function whereIs(state: StudyState, code: string, placement: string | null | undefined) {
   if (state.enrollments.some(e => e.code === code && isPassed(e))) return 'Máš ho splněný.'
-  if (placement) return `Máš ho v plánu na ${SEMESTERS.find(s => s.id === placement)?.name ?? placement}.`
+  if (placement) return `Máš ho v plánu na ${/^B\d{2}[12]$/.test(placement) ? `${placement.endsWith('1') ? 'zimu' : 'léto'} ${semesterLabel(placement).split(' ')[1]}` : placement}.`
   return 'Máš ho v zásobníku.'
 }

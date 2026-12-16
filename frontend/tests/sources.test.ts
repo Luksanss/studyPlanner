@@ -104,10 +104,10 @@ test('Catalogue sync updates catalogue fields, keeps user fields and adds only P
   const projekt = state.courses.find(c => c.code === 'B0TEST3')!
   assert.deepEqual([projekt.role, projekt.group, projekt.hoursKnown, projekt.range], ['PV', 'electiveCore', false, '4s'])
   assert.equal(projekt.surveyLink, 'https://anketa.is.cvut.cz/html/anketa-nova/results/semesters/B251/surveys/11/courses/B0TEST3', 'an empty survey link gets the course page of the last finished semester')
-  assert.equal(describeChanges(changes), '1 upraveno, 2 přidáno')
+  assert.equal(describeChanges(changes), '1 upraven, 2 přidány')
   const filledOnly = structuredClone(s)
   filledOnly.courses[0] = { ...filledOnly.courses[0], name: 'Fyzika', credits: 6, role: 'P', group: 'core', season: 'unknown', hoursKnown: false, lectures: 0 }
-  assert.equal(describeChanges(syncCatalogue(filledOnly, plan, [], { generatedAt: null, syncedAt }).changes), '1 doplněno, 2 přidáno', 'filling gaps is not reported as a correction')
+  assert.equal(describeChanges(syncCatalogue(filledOnly, plan, [], { generatedAt: null, syncedAt }).changes), '1 doplněn, 2 přidány', 'filling gaps is not reported as a correction')
   assert.equal(validateState(structuredClone(state)).catalogue?.planId, DEFAULT_PLAN_ID)
   assert.equal(catalogueIsStale(state, Date.parse(syncedAt) + 60_000), false)
   assert.equal(catalogueIsStale(state, Date.parse(syncedAt) + 25 * 3600_000), true)
@@ -141,3 +141,10 @@ test('The FEL index can be searched by code prefix or by name without accents', 
   assert.deepEqual(searchIndex(entries, 'x'), [], 'one letter is too short')
 })
 
+
+test('Sync summary agrees in number with the courses it counts', () => {
+  const change = (kind: 'added' | 'filled' | 'updated', n: number) => Array.from({ length: n }, (_, i) => ({ code: `X${kind}${i}`, name: 'X', kind, fields: [] }))
+  assert.equal(describeChanges([...change('updated', 1), ...change('filled', 2), ...change('added', 5)]), '1 upraven, 2 doplněny, 5 přidáno')
+  assert.equal(describeChanges([...change('updated', 4), ...change('added', 1)]), '4 upraveny, 1 přidán')
+  assert.equal(describeChanges([]), 'beze změn')
+})

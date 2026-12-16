@@ -48,6 +48,8 @@ export interface TimelineSemester {
   planned: number
   courseCount: number
   noResultCredits: number
+  /** Courses without a result (past semesters); counts 0-credit ones that noResultCredits cannot show. */
+  noResultCount: number
   passedLater: number
   toRepeat: number
 }
@@ -58,10 +60,11 @@ export function timeline(s: StudyState): TimelineSemester[] {
   const past: TimelineSemester[] = pastIds.map(id => {
     const es = s.enrollments.filter(e => e.semester === id)
     const failed = es.filter(e => !isPassed(e) && (e.grade === 'F' || e.assessment === 'N'))
+    const noResult = es.filter(e => !isPassed(e) && e.grade !== 'F' && e.assessment !== 'N')
     return {
       id, number: semesterNumber(id), name: semesterLabel(id), kind: 'past',
       earned: credits(es.filter(isPassed)), enrolled: credits(es), planned: 0, courseCount: es.length,
-      noResultCredits: credits(es.filter(e => !isPassed(e) && e.grade !== 'F' && e.assessment !== 'N')),
+      noResultCredits: credits(noResult), noResultCount: noResult.length,
       passedLater: failed.filter(e => done.has(e.code)).length,
       toRepeat: failed.filter(e => !done.has(e.code)).length,
     }
@@ -71,7 +74,7 @@ export function timeline(s: StudyState): TimelineSemester[] {
     return {
       id: sem.id, number: sem.index, name: sem.name, kind: sem.id === CURRENT_SEMESTER ? 'current' : 'future',
       earned: 0, enrolled: credits(s.enrollments.filter(e => e.semester === sem.id)), planned: credits(cs), courseCount: cs.length,
-      noResultCredits: 0, passedLater: 0, toRepeat: 0,
+      noResultCredits: 0, noResultCount: 0, passedLater: 0, toRepeat: 0,
     }
   })
   return [...past, ...future]
@@ -144,7 +147,8 @@ export function parseRequisites(course: Course): Requisite[] {
     if (!/^Podmínkou zápisu/.test(text)) continue
     const kind: RequisiteKind = /zápočet/.test(text) ? 'credit-earlier' : /nejpozději ve stejném semestru/.test(text) ? 'enrolled-same' : 'enrolled-earlier'
     const group = text.match(/ze skupiny\s+([A-Z0-9][A-Z0-9-]+)/)?.[1] ?? null
-    const code = group ? null : text.match(/zapsal\s+předmět\s+([A-Z0-9][A-Z0-9-]+)/)?.[1] ?? null
+    // "…zapsal předmět X", or for credit conditions "…zápočet z předmětu X" / "zápočet z X".
+    const code = group ? null : text.match(/(?:zapsal\s+předmět|zápočet\s+z(?:\s+předmětu)?)\s+([A-Z0-9][A-Z0-9-]+)/)?.[1] ?? null
     if (group || code) result.push({ kind, code, group, text })
   }
   return result
@@ -282,7 +286,8 @@ export function issues(s: StudyState): Issue[] {
     const title = short > 0 ? `${g.name}: chybí ${short} ${plural(short, 'předmět', 'předměty', 'předmětů')}` : `${g.name}: chybí ${g.credits - have} kr.`
     const courses = `${count} ${zPrep(g.count)} ${g.count} ${plural(g.count, 'předmětu', 'předmětů', 'předmětů')}`
     const detail = g.credits ? `${have} ${zPrep(g.credits)} ${g.credits} kr. · ${courses}` : courses
-    result.push({ kind: 'risk', title, detail, action: g.id === 'electiveCore' ? { to: 'pool', role: 'PV', label: 'Vybrat předmět' } : { to: 'plan', label: 'Otevřít plán' } })
+    // The pool opens on its PV tab, which holds neither compulsory, thesis nor English courses.
+    result.push({ kind: 'risk', title, detail, action: g.id === 'electiveCore' ? { to: 'pool', role: 'PV', label: 'Vybrat předmět' } : { to: 'pool', role: 'all', label: 'Naplánovat' } })
   }
   for (const c of planned) {
     const sem = plan.placements[c.code]!
