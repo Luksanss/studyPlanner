@@ -37,8 +37,8 @@ jobs:
       - run: npm test
       # tsc -b (the real type check) and vite build.
       - run: npm run build
-      # npm run lint is left out: it lints only the JS files, and fails today on Node globals in
-      # vite.config.js.
+      # ESLint covers only the JS files (vite.config.js, eslint.config.js); tsc above checks the TS.
+      - run: npm run lint
 
   deploy:
     name: Deploy to GitHub Pages

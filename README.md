@@ -16,6 +16,15 @@ npm run dev
 
 `npm test` ověřuje import, opakování, kredity, skupiny, migraci a validaci záloh. `npm run build` kontroluje TypeScript a vytváří produkční aplikaci v `frontend/dist`.
 
+## Nasazení
+
+Každý push na `main` se nasadí sám, ruční krok není potřeba:
+
+- **Vercel** (aplikace i `/api`): <https://semester-planner-eta.vercel.app>, přes napojení repozitáře.
+- **GitHub Pages**: <https://luksanss.github.io/studyPlanner/>, přes workflow `.github/workflows/ci.yml` po úspěšných testech a buildu. Pages jsou statické, takže `/api` volají na Vercelu (CORS povoluje jen tuhle adresu).
+
+Pull requesty a pushe prochází stejnými kontrolami: testy, build a lint.
+
 ## Import a používání
 
 První spuštění má dva povinné kroky: jméno a import studijních výsledků. Přehled ani plán nejsou dostupné před úspěšným importem. Existující studium se otevře rovnou. Pro přenos mezi prohlížeči je dostupná i obnova zálohy obsahující výsledky.
@@ -23,7 +32,7 @@ První spuštění má dva povinné kroky: jméno a import studijních výsledk�
 1. V KOSu otevři **Studijní výsledky → Tisk studijních výsledků → Česky** a stáhni PDF.
 2. V aplikaci klikni nahoře na **Nahrát nový výpis (PDF)**, vyber PDF, zkontroluj náhled a potvrď. Nové výsledky z KOSu se do aplikace dostanou jen takhle, žádné API známky nedává.
 3. Zálohu (JSON) nebo export V1 obnovíš v **Nastavení → Záloha → Obnovit ze zálohy**. Semestry 1–4 z V1 se převedou na budoucí semestry 5–8.
-4. V **Plánu** přetahuj předměty mezi semestry a zásobníkem, nebo je přesuň v detailu předmětu. Přesuny mění jen plán, nikoli zápisy či výsledky v KOSu.
+4. V **Plánu** přetahuj předměty mezi semestry a zásobníkem: myší, na dotykové obrazovce podržením karty a z klávesnice mezerníkem a šipkami. Během přetahování je dole lišta se všemi semestry a zásobníkem, takže není potřeba scrollovat. Předmět jde přesunout i v jeho detailu. Přesuny mění jen plán, nikoli zápisy či výsledky v KOSu.
 5. Kompletní zálohu (JSON) pro přenos do jiného prohlížeče stáhneš v **Nastavení → Záloha**.
 
 PDF se zpracovává v prohlížeči. Rodné číslo z hlavičky se neukládá. Import kontroluje získané kredity proti součtu KOSu. Opakovaný import nahrazuje úplný výpis historie a zachovává plány a poznámky. Úspěšně dokončené opakované předměty se započítají jednou.
@@ -35,10 +44,10 @@ PDF se zpracovává v prohlížeči. Rodné číslo z hlavičky se neukládá. I
 - Obrazovky: **Přehled** (kredity, co řešit, tento semestr, semestry, podmínky plánu), **Plán** (semestry, zásobník, podmínky po plánu), **Výsledky**, **Poradce** a **Nastavení**.
 - Práce 20 h týdně, týdenní limit si nastavuješ sám (výchozí stav je bez limitu), samostudium a délka výukové hodiny. Neznámé hodnoty jsou označené.
 - Kontrola pravidel studia: 40 kreditů za rok (SZŘ ČVUT čl. 14), 20–40 zapsaných kreditů za semestr (FEL SD_2026_04), návaznosti předmětů a poslední pokus (SZŘ čl. 6).
-- Lokální ukládání, export/import záloh, vrácení poslední změny a ochrana před přepsáním změn z jiného panelu.
+- Lokální ukládání, export/import záloh, vrácení poslední změny. Změny z jiné otevřené karty se převezmou samy a nikdy se nepřepíšou.
 - Údaje o předmětech (kredity, rozsah, zakončení, období, role v plánu, podmínky zápisu) z [Bílé knihy ČVUT](https://bilakniha.cvut.cz), veřejného katalogu generovaného z KOSu. Katalog se sám aktualizuje jednou denně, předmět lze přidat podle kódu. U předmětů je odkaz na výsledky Ankety.
 - Volitelně osobní rozvrh z HUB FEL a termíny z Moodle FEL přes iCal odkazy (Nastavení → Kalendáře). Ukazují se na Přehledu v části Tento semestr a v detailu předmětu. Odkazy zůstávají jen v prohlížeči, mimo zálohu.
-- **Poradce**: chat nad Claude API. Doporučuje předměty podle tvých výsledků, zájmů a sylabů a odpovídá podle studijních předpisů s citacemi. Potřebuje `ANTHROPIC_API_KEY` v `frontend/.env.local` a pošle do Claude API tvoje předměty, známky a plán (bez jména).
+- **Poradce**: chat nad Claude API. Doporučuje předměty podle tvých výsledků, zájmů a sylabů a odpovídá podle studijních předpisů s citacemi. Lokálně (`npm run dev`) běží přes tvůj přihlášený Claude Code, s `ANTHROPIC_API_KEY` v `frontend/.env.local` přes Claude API. Na Vercelu a Pages potřebuje klíč v proměnných prostředí Vercelu. Pošle tvoje předměty, známky a plán (bez jména).
 - Účty a synchronizace mezi zařízeními přijdou později. KOSapi klient je připravený, data z něj čekají na přístup k FEL instanci (`frontend/.env.example`).
 
 Data patří konkrétní adrese v konkrétním prohlížeči. Publikování aplikace je nesynchronizuje. Nový prohlížeč začíná prázdný a data získá importem.
