@@ -70,6 +70,16 @@ test('Enrolment conditions: course, same-semester and group conditions are check
   assert.deepEqual(checkRequisites(s, laga), [], 'a passed course has nothing left to check')
 })
 
+test('A course KOS already enrolled in a semester is not flagged for its conditions there', () => {
+  const s = study()
+  const fy2 = s.courses.find(c => c.code === 'B3B02FY2')!
+  fy2.requisites = ['Podmínkou zápisu na předmět B3B02FY2 je, že student získal v některém z předchozích semestrů zápočet z předmětu B3B02FY1A']
+  assert.equal(checkRequisites(s, fy2, 'B262')[0].ok, false, 'not enrolled: the missing credit is a real warning')
+  s.enrollments.push({ id: 'pre-b262', code: 'B3B02FY2', semester: 'B262', credits: 7, role: 'P', completion: 'Z,ZK', assessment: '', grade: '', date: '', teacher: '', source: 'test' })
+  assert.deepEqual(checkRequisites(s, fy2, 'B262'), [], 'KOS enrolled it in B262, so it checked the conditions')
+  assert.equal(checkRequisites(s, fy2, 'B271')[0].ok, false, 'a different semester is still checked')
+})
+
 test('Issues name the shortfall, group gaps, season clashes, broken conditions and missing data', () => {
   const s = study()
   s.courses.find(c => c.code === 'B4B36ZUI')!.season = 'winter'

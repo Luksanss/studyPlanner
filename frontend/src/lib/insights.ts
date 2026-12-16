@@ -189,11 +189,13 @@ function checkOne(s: StudyState, req: Requisite, code: string, target: string): 
 
 /**
  * Checks a course's enrolment conditions for the semester it is planned in (or the current
- * semester when unplaced). A course already passed has nothing left to check.
+ * semester when unplaced). A course already passed has nothing left to check, and neither has
+ * one KOS has already enrolled in that semester: KOS checked the conditions when it did.
  */
 export function checkRequisites(s: StudyState, course: Course, target?: string | null): RequisiteCheck[] {
   if (completedCodes(s).has(course.code)) return []
   const sem = target ?? activePlan(s).placements[course.code] ?? CURRENT_SEMESTER
+  if (s.enrollments.some(e => e.code === course.code && e.semester === sem)) return []
   return parseRequisites(course).map(req => {
     const candidates = req.code ? [req.code] : groupMembers(s, req.group!)
     if (!candidates.length) return { requisite: req, code: null, name: null, status: 'unknown', when: null, ok: true }
