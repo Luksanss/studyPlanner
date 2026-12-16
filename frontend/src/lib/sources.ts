@@ -4,6 +4,7 @@
 
 import { anketaLink, isAutoAnketaLink, type Course, type Group, type Role, type StudyState } from './model.ts'
 import type { SourceCourse, SourcePlan, SourceResponse } from './sourceTypes.ts'
+import { apiUrl } from './api.ts'
 
 /** BIO 2018, the plan the app's group rules follow (model.ts PLAN_URL). */
 export const DEFAULT_PLAN_ID = '30018325'
@@ -171,14 +172,14 @@ let planRequest: { id: string; value: Promise<SourceResponse<SourcePlan>> } | nu
 /** The plan is about 50 kB of JSON and changes nightly, so one request per page load is enough. */
 export function loadPlan(id = DEFAULT_PLAN_ID, fresh = false): Promise<SourceResponse<SourcePlan>> {
   if (!fresh && planRequest?.id === id) return planRequest.value
-  const value = getJson<SourceResponse<SourcePlan>>(`api/plan?id=${encodeURIComponent(id)}`)
+  const value = getJson<SourceResponse<SourcePlan>>(apiUrl(`api/plan?id=${encodeURIComponent(id)}`))
   planRequest = { id, value }
   value.catch(() => { if (planRequest?.value === value) planRequest = null })
   return value
 }
 
 export function loadCourse(code: string): Promise<SourceResponse<SourceCourse>> {
-  return getJson<SourceResponse<SourceCourse>>(`api/course?code=${encodeURIComponent(code)}`)
+  return getJson<SourceResponse<SourceCourse>>(apiUrl(`api/course?code=${encodeURIComponent(code)}`))
 }
 
 /** Finds a course by code: in the study plan first, then anywhere in the FEL catalogue. */
@@ -215,6 +216,6 @@ export interface CatalogueHit {
 
 /** FEL courses by code prefix or name (GET /api/search). */
 export async function searchCatalogue(query: string): Promise<CatalogueHit[]> {
-  const body = await getJson<{ results: CatalogueHit[] }>(`api/search?q=${encodeURIComponent(query)}`)
+  const body = await getJson<{ results: CatalogueHit[] }>(apiUrl(`api/search?q=${encodeURIComponent(query)}`))
   return body.results
 }

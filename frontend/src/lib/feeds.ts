@@ -3,6 +3,7 @@
 // outside backups and exports. A reset clears them along with everything else.
 
 import type { FeedEvent, FeedResponse } from './sourceTypes.ts'
+import { apiUrl } from './api.ts'
 
 export const FEEDS_KEY = 'semester-v2-feeds'
 export type FeedKind = FeedResponse['kind']
@@ -51,7 +52,7 @@ export function feedUrlProblem(kind: FeedKind, value: string): string {
 export async function fetchFeed(kind: FeedKind, url: string): Promise<FeedResponse> {
   let response: Response
   try {
-    response = await fetch('api/feed', {
+    response = await fetch(apiUrl('api/feed'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ kind, url }),

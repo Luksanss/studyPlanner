@@ -7,6 +7,7 @@ import {
   MAX_MESSAGE_CHARS, mergeProfile, parseInline, parseNdjson, parseRich, parseStore, pinnedRules, serializeStore,
   type AdvisorEvent, type AdvisorStore, type ChatMessage, type Difficulty, type Inline, type SuggestionItem, type SuggestionSet,
 } from '../lib/advisor'
+import { apiUrl } from '../lib/api'
 import { fmt, teachingHours } from './ui'
 import '../styles/advisor.css'
 
@@ -70,7 +71,7 @@ export default function AdvisorView({ state, onAddToPlan }: {
   useEffect(() => {
     const controller = new AbortController()
     const token = storeRef.current.accessToken
-    fetch('api/advisor', { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: controller.signal })
+    fetch(apiUrl('api/advisor'), { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: controller.signal })
       .then(r => (r.ok ? r.json() as Promise<BackendStatus> : null))
       .then(status => { if (status) setBackend(status) })
       .catch(() => {})
@@ -112,7 +113,7 @@ export default function AdvisorView({ state, onAddToPlan }: {
     setBusy(true)
     setStatus('')
     try {
-      const response = await fetch('api/advisor', {
+      const response = await fetch(apiUrl('api/advisor'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(snapshot.accessToken ? { Authorization: `Bearer ${snapshot.accessToken}` } : {}) },
         body: JSON.stringify(request),

@@ -18,7 +18,10 @@ function catalogueApi() {
           const abort = new AbortController()
           res.on('close', () => { if (!res.writableFinished) abort.abort() })
           const headers = { 'content-type': req.headers['content-type'] || '' }
-          if (req.headers.authorization) headers.authorization = req.headers.authorization
+          // Authorization for the advisor; Origin and the preflight headers for CORS (server/cors.ts).
+          for (const name of ['authorization', 'origin', 'access-control-request-method', 'access-control-request-headers']) {
+            if (req.headers[name]) headers[name] = req.headers[name]
+          }
           const response = await handleApi(new Request(new URL(req.url, 'http://127.0.0.1'), { method: req.method, headers, body, signal: abort.signal }))
           res.statusCode = response.status
           response.headers.forEach((value, key) => res.setHeader(key, value))
@@ -44,12 +47,16 @@ function catalogueApi() {
 
 export default defineConfig(({ mode }) => {
   // Server secrets for the dev server's /api come from frontend/.env.local (git-ignored):
-  // KOSAPI_* for KOSapi, ANTHROPIC_* and ADVISOR_* for the advisor. They are loaded only into
-  // the server process; the bundle sees only VITE_* variables, and there are none.
-  Object.assign(process.env, loadEnv(mode, process.cwd(), ['KOSAPI_', 'ANTHROPIC_', 'ADVISOR_']))
+  // KOSAPI_* for KOSapi, ANTHROPIC_* and ADVISOR_* for the advisor, API_ALLOWED_ORIGINS for CORS.
+  // They are loaded only into the server process. The bundle sees only VITE_* variables: just
+  // VITE_API_BASE, which the GitHub Pages build sets to the Vercel deployment (src/lib/api.ts).
+  Object.assign(process.env, loadEnv(mode, process.cwd(), ['KOSAPI_', 'ANTHROPIC_', 'ADVISOR_', 'API_ALLOWED_ORIGINS']))
   return {
     plugins: [react(), catalogueApi()],
     base: './',
-    server: { host: '127.0.0.1', port: 5173, strictPort: true },
+    // cors: false turns off Vite's own CORS middleware, which runs before the /api middleware,
+    // answers every OPTIONS itself and allows any localhost origin. /api does its own CORS
+    // (server/cors.ts), so the dev server answers cross-origin requests exactly as Vercel does.
+    server: { host: '127.0.0.1', port: 5173, strictPort: true, cors: false },
   }
 })

@@ -1,0 +1,103 @@
+# Tests and type-checked build on every push and pull request; on a push to main, also publishes
+# the app to GitHub Pages (https://luksanss.github.io/studyPlanner/).
+#
+# Pages serves the gh-pages branch (legacy source, branch root). The deploy adds one ordinary
+# commit on top of it, never a force push, so its history stays, and then asks Pages to build it.
+# Pages is static, so that build calls the Vercel deployment's /api across origins;
+# server/cors.ts allows exactly the Pages origin.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Test and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          # Active LTS. npm test needs Node's TypeScript stripping (--experimental-strip-types).
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      # tsc -b (the real type check) and vite build.
+      - run: npm run build
+      # npm run lint is left out: it lints only the JS files, and fails today on Node globals in
+      # vite.config.js.
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push to gh-pages
+      pages: write # request the Pages build
+    # One deploy at a time; a waiting one is replaced by a newer one, a running one is never cut off.
+    concurrency:
+      group: gh-pages-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          # No dependency cache in the job that can push (setup-node's advice against cache poisoning).
+          package-manager-cache: false
+      - name: Build for GitHub Pages
+        working-directory: frontend
+        env:
+          VITE_API_BASE: https://semester-planner-eta.vercel.app/
+        run: |
+          npm ci
+          npm run build
+      - name: Publish frontend/dist to gh-pages
+        id: publish
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Runs can finish out of order. If main has moved on, the newer run deploys; an older
+          # build must never land on top of it.
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$tip" != "$SOURCE_SHA" ]; then
+            echo "main is at $tip now, so $SOURCE_SHA is not deployed."
+            exit 0
+          fi
+          git fetch --no-tags --depth=1 origin gh-pages
+          site="$RUNNER_TEMP/gh-pages"
+          git worktree add --detach "$site" FETCH_HEAD
+          git -C "$site" rm -rq --ignore-unmatch .
+          cp -R frontend/dist/. "$site/"
+          touch "$site/.nojekyll"
+          git -C "$site" add -A
+          if git -C "$site" diff --cached --quiet; then
+            echo "gh-pages already serves this build."
+            exit 0
+          fi
+          git -C "$site" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "Deploy $SOURCE_SHA from main"
+          git -C "$site" push origin HEAD:refs/heads/gh-pages
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      # A commit pushed with GITHUB_TOKEN does not start a Pages build by itself (GitHub docs,
+      # "Troubleshooting publishing from a branch"), so request one for the new gh-pages tip.
+      - name: Request a Pages build
+        if: steps.publish.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq '"Pages build " + .status'
