@@ -4,9 +4,9 @@ import { initialState } from '../src/lib/catalogue.ts'
 import { repeatingCodes, type Enrollment, type StudyState } from '../src/lib/model.ts'
 import { semesterLoad } from '../src/lib/insights.ts'
 import {
-  completedLine, courseFlags, defaultPoolFilter, filterPool, groupNote, groupShortfall, groupStatuses, groupValue,
-  joinCs, matchesQuery, moreLabel, newCatalogueHits, planBanner, poolCounts, poolCourses, poolFlags, roomSemester,
-  roomLabel, searchStudy, semesterCourses, weekNotes, weekParts, weekScale,
+  completedLine, courseFlags, defaultPoolFilter, DROP_KEYS, dropMove, filterPool, groupNote, groupShortfall, groupStatuses,
+  groupValue, joinCs, matchesQuery, moreLabel, newCatalogueHits, placementKey, planBanner, POOL_KEY, poolCounts, poolCourses,
+  poolFlags, roomSemester, roomLabel, searchStudy, semesterCourses, stepTarget, targetWords, weekNotes, weekParts, weekScale,
 } from '../src/lib/plan.ts'
 
 function enrollment(code: string, semester: string, grade: string, credits: number, completion = 'Z,ZK', assessment = 'Z'): Enrollment {
@@ -158,4 +158,32 @@ test('Card flags: repeat, missing extent, season clash with last offering, broke
   const bio = s.courses.find(c => c.code === '2241050')!
   assert.deepEqual(courseFlags(s, bio, 'B271', repeating).map(f => f.text), ['mimo katalog FEL · doplň údaje'])
   assert.deepEqual(poolFlags(s, bio, repeating).map(f => f.text), ['mimo katalog FEL'])
+})
+
+test('Moving: a drop is a move only to a new place, never for a passed course', () => {
+  const s = study()
+  assert.deepEqual(DROP_KEYS, ['B261', 'B262', 'B271', 'B272', POOL_KEY])
+  assert.equal(placementKey(s, 'B0B01STP'), 'B262')
+  assert.equal(placementKey(s, 'B4B01NUM'), POOL_KEY, 'an unplaced course sits in the pool')
+  assert.deepEqual(dropMove(s, 'B0B01STP', 'B271'), { code: 'B0B01STP', target: 'B271' })
+  assert.deepEqual(dropMove(s, 'B0B01STP', POOL_KEY), { code: 'B0B01STP', target: null }, 'the pool is stored as null')
+  assert.deepEqual(dropMove(s, 'B4B01NUM', 'B261'), { code: 'B4B01NUM', target: 'B261' })
+  assert.equal(dropMove(s, 'B0B01STP', 'B262'), null, 'same semester')
+  assert.equal(dropMove(s, 'B4B01NUM', POOL_KEY), null, 'pool to pool')
+  s.plans[0].placements.B4B01NUM = null
+  assert.equal(dropMove(s, 'B4B01NUM', POOL_KEY), null, 'an explicit null is the pool too')
+  assert.equal(dropMove(s, 'B0B01LAGA', 'B261'), null, 'passed')
+  assert.equal(dropMove(s, 'NOPE01', 'B261'), null, 'unknown course')
+  assert.equal(dropMove(s, 'B0B01STP', 'B999'), null, 'unknown target')
+  assert.equal(dropMove(s, 'B0B01STP', null), null, 'dropped outside every target')
+})
+
+test('Moving: the arrow keys step through the targets and stop at both ends', () => {
+  assert.equal(stepTarget('B262', 1), 'B271')
+  assert.equal(stepTarget('B262', -1), 'B261')
+  assert.equal(stepTarget('B261', -1), 'B261')
+  assert.equal(stepTarget(POOL_KEY, 1), POOL_KEY)
+  assert.equal(stepTarget(POOL_KEY, -1), 'B272')
+  assert.deepEqual(targetWords('B262'), { to: 'do semestru Léto 2026/27', over: 'nad semestrem Léto 2026/27' })
+  assert.deepEqual(targetWords(POOL_KEY), { to: 'do zásobníku', over: 'nad zásobníkem' })
 })

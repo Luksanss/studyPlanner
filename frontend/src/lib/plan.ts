@@ -1,7 +1,8 @@
 // Pure helpers for the "Plán semestrů" screen (components/PlanView.tsx): the pool of unplaced
 // courses and its tabs, local search, the requirement groups after this plan, the shortfall
 // banner, the semester with room for the missing credits, the weekly-load bar on one shared
-// scale, and the flags on a course card. Nothing here writes data.
+// scale, the flags on a course card, and what a drag-and-drop move asks for. Nothing here
+// writes data.
 
 import {
   activePlan, completedCodes, groupProgress, plannedCourses, repeatingCodes, SEMESTERS, semesterLabel,
@@ -292,4 +293,42 @@ export function poolFlags(s: StudyState, c: Course, repeating = repeatingCodes(s
   if (repeating.has(c.code)) flags.push({ text: 'opakování', tone: 'warn', icon: 'repeat' })
   if (outsideCatalogue(s, c)) flags.push({ text: 'mimo katalog FEL', tone: 'neutral' })
   return flags
+}
+
+// ---- Moving courses -----------------------------------------------------------------
+
+/** The pool as a drop target; a move there is stored as placement null. */
+export const POOL_KEY = 'pool'
+
+/** Every drop target in screen order: the four semesters, then the pool. */
+export const DROP_KEYS = [...SEMESTERS.map(sem => sem.id), POOL_KEY]
+
+/** Where a course sits in the active plan, as a drop target key. */
+export function placementKey(s: StudyState, code: string) {
+  return activePlan(s).placements[code] ?? POOL_KEY
+}
+
+/**
+ * The move a drop asks for, or null when it changes nothing: an unknown or passed course, an
+ * unknown target, or the place the course already has. target null = back to the pool.
+ */
+export function dropMove(s: StudyState, code: string, key: string | null | undefined): { code: string; target: string | null } | null {
+  if (!key || !DROP_KEYS.includes(key)) return null
+  if (!s.courses.some(c => c.code === code) || completedCodes(s).has(code)) return null
+  if (placementKey(s, code) === key) return null
+  return { code, target: key === POOL_KEY ? null : key }
+}
+
+/** The next target for the arrow keys while moving a course; it stops at both ends. */
+export function stepTarget(from: string, step: 1 | -1) {
+  const i = DROP_KEYS.indexOf(from)
+  const at = i < 0 ? DROP_KEYS.length - 1 : i
+  return DROP_KEYS[Math.min(DROP_KEYS.length - 1, Math.max(0, at + step))]
+}
+
+/** A drop target in the screen-reader announcements: "do semestru Léto 2026/27", "nad zásobníkem". */
+export function targetWords(key: string): { to: string; over: string } {
+  if (key === POOL_KEY) return { to: 'do zásobníku', over: 'nad zásobníkem' }
+  const name = SEMESTERS.find(sem => sem.id === key)?.name ?? key
+  return { to: `do semestru ${name}`, over: `nad semestrem ${name}` }
 }

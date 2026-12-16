@@ -26,8 +26,6 @@
 .plan-page button.dropzone { font: inherit; font-size: 12px; cursor: pointer; }
 .plan-page button.dropzone:hover { border-color: var(--orange-2); }
 
-/* Cards that are not draggable (passed courses in search results) */
-.plan-page [role='button'][draggable='false'] { cursor: pointer; }
 
 /* Pool */
 .plan-page .pool-card { scroll-margin-top: 72px; }
@@ -47,3 +45,66 @@
 .plan-page .result-row .meta { display: inline-flex; align-items: center; gap: 4px; }
 .plan-page .result-row .add { color: var(--blue); font-weight: 500; }
 .plan-page button.result-row:disabled { cursor: default; }
+
+/* Wide screens: the side column stays in view with its own scroll, so the pool is always at
+   hand next to long semester columns. The 4 px padding (offset by the margin and the wider
+   basis) keeps the drop-over ring unclipped without moving anything. */
+@media (min-width: 1280px) {
+  .plan-page .plan-layout { flex-wrap: nowrap; }
+  .plan-page .plan-side { flex-basis: 328px; position: sticky; top: 68px; max-height: calc(100vh - 80px); overflow-y: auto; margin: -4px; padding: 4px; scrollbar-width: thin; }
+}
+
+/* ---- Moving courses (drag and drop, PlanView.tsx) ---- */
+/* No text selection or iOS callout on a long press. The grip never scrolls the page, so on
+   touch a drag from it starts at once; on coarse pointers it spans the card's full height. */
+.plan-page .course-card, .plan-page .result-row[role='button'] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.plan-page .course-card .grip { touch-action: none; }
+@media (pointer: coarse) {
+  .plan-page .course-card .grip { align-self: stretch; margin: -10px 0 -10px -8px; padding: 11px 6px 10px 10px; color: var(--muted); }
+  .plan-page .course-card.pool .grip { margin: -9px 0 -9px -8px; padding: 10px 6px 9px 10px; }
+}
+/* A long press under way tints the card after a short pause, so a scroll does not flash it. */
+.plan-page .course-card.pressing, .plan-page .result-row.pressing { background: var(--blue-soft); transition: background-color 0.15s ease 0.08s; }
+/* The source stays in place, faded. */
+.plan-page .course-card.dragging, .plan-page .result-row.dragging { opacity: 0.4; background: var(--subtle); }
+
+.plan-page .hint-touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .plan-page .hint-fine { display: none; }
+  .plan-page .hint-touch { display: inline; }
+}
+
+/* While moving: columns in a row share one height, so a drop anywhere below a short column
+   still lands in it; room at the bottom keeps the last cards clear of the dock. */
+.plan-page.is-dragging { padding-bottom: 120px; }
+.plan-page.is-dragging, .plan-page.is-dragging * { cursor: grabbing; }
+.plan-page.is-dragging .semesters { align-items: stretch; }
+.plan-page.is-dragging .course-card:not(.dragging):hover, .plan-page.is-dragging .result-row:not(.dragging):hover { background: transparent; }
+.plan-page .semester.drop-over, .plan-page .card.drop-over { background: var(--blue-soft); }
+
+/* The compact card under the pointer; hit testing looks through it. */
+.plan-page .plan-overlay { pointer-events: none; }
+.plan-page .drag-chip { display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(320px, calc(100vw - 16px)); padding: 8px 12px 8px 8px; border: 1px solid var(--blue-line); border-radius: 6px; background: var(--surface); box-shadow: 0 12px 32px rgba(23, 24, 26, 0.18); font-size: 13px; color: var(--text); }
+.plan-page .drag-chip > svg { flex: none; color: var(--faint); }
+.plan-page .drag-chip .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.plan-page .drag-chip .cr { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.plan-page .drag-chip .cr span { font-weight: 400; color: var(--muted); }
+
+/* The dock: every semester and the pool, always in reach while a course is moved. */
+.plan-page .plan-dock { position: fixed; z-index: 60; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(720px, calc(100vw - 16px)); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 12px 32px rgba(23, 24, 26, 0.16); animation: plan-dock-in 0.14s ease-out; }
+@keyframes plan-dock-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .plan-page .plan-dock { animation: none; }
+}
+.plan-page .dock-target { min-width: 0; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 6px 4px; border: 1px dashed var(--strong-line); border-radius: 6px; text-align: center; }
+.plan-page .dock-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.plan-page .dock-value { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.plan-page .dock-name .compact { display: none; }
+@media (max-width: 560px) {
+  .plan-page .dock-name .wide { display: none; }
+  .plan-page .dock-name .compact { display: inline; }
+}
+.plan-page .dock-target.over { border: 1px solid var(--blue); background: var(--blue-soft); color: var(--blue); }
+.plan-page .dock-target.over .dock-value { color: var(--blue); }
+.plan-page .dock-target.from { border-style: solid; border-color: var(--divider); background: var(--subtle); color: var(--faint); }
+.plan-page .dock-target.from .dock-value { color: var(--faint); }
