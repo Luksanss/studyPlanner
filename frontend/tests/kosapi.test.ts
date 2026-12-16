@@ -31,3 +31,29 @@ test('Atom feeds and single entries parse into plain records without namespace p
   const single = parseAtom('<atom:entry xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>Zimní 2026/2027</atom:title><atom:content><code>B261</code></atom:content></atom:entry>')
   assert.equal(single[0].content.code, 'B261')
 })
+
+test('KOSapi URLs must really be on cvut.cz: query, fragment, backslash and userinfo tricks are refused', () => {
+  const env = (base: string, tokenUrl = 'https://auth.fit.cvut.cz/oauth/token') => ({ KOSAPI_BASE_URL: base, KOSAPI_TOKEN_URL: tokenUrl, KOSAPI_CLIENT_ID: 'id', KOSAPI_CLIENT_SECRET: 's' })
+  for (const url of ['https://evil.test?.cvut.cz/api', 'https://evil.test#.cvut.cz/api', 'https://evil.test\\.cvut.cz/api', 'https://kosapi.fit.cvut.cz.evil.test/api', 'https://user:pw@kosapi.fit.cvut.cz/api/3']) {
+    assert.throws(() => kosConfig(env(url)), undefined, url)
+    assert.throws(() => kosConfig(env('https://kosapi.fit.cvut.cz/api/3', url)), undefined, `token ${url}`)
+  }
+  assert.equal(kosConfig(env('https://kosapi.fit.cvut.cz/api/3'))?.baseUrl, 'https://kosapi.fit.cvut.cz/api/3')
+})
+
+test('KOSapi status explains failures in Czech and never echoes the secret', async () => {
+  const env = { KOSAPI_BASE_URL: 'https://kosapi.fit.cvut.cz/api/3', KOSAPI_TOKEN_URL: 'https://auth.fit.cvut.cz/oauth/token', KOSAPI_CLIENT_ID: 'id-status-test', KOSAPI_CLIENT_SECRET: 'top-secret-value' }
+  const original = globalThis.fetch
+  try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'invalid_client' }), { status: 401 })) as typeof fetch
+    const denied = await kosStatus(env)
+    assert.equal(denied.configured && !denied.ok && /KOSAPI_CLIENT_ID/.test(denied.error), true, JSON.stringify(denied))
+    assert.doesNotMatch(JSON.stringify(denied), /top-secret-value/)
+    globalThis.fetch = (async () => { throw new TypeError('fetch failed') }) as typeof fetch
+    const offline = await kosStatus(env)
+    assert.equal(offline.configured && !offline.ok && offline.error, 'KOSapi neodpovídá. Zkus to později.')
+    assert.deepEqual(await kosStatus({ ...env, KOSAPI_BASE_URL: 'https://evil.test/api' }), { configured: true, ok: false, error: 'KOSAPI_BASE_URL a KOSAPI_TOKEN_URL musí být https adresy na cvut.cz.' })
+  } finally {
+    globalThis.fetch = original
+  }
+})

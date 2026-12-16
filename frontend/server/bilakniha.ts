@@ -5,7 +5,8 @@
 //   /api/2012/cs/plany/plan{PLAN_ID}.xml        whole study plan with every course in full
 //   /api/2012/cs/pruchody/pruchod{PATH_ID}.xml  recommended semester for each course
 //   /api/2012/cs/predmety/predmet{KOS_ID}.xml   one course
-// The XML also lists teachers with e-mails and staff numbers. None of that is passed on.
+// The XML also lists teachers with e-mails and staff numbers. None of that is passed on, and
+// e-mail addresses inside the free texts (e.g. "konzultace po domluvě - e-mail: …") are removed.
 
 import { XMLParser } from 'fast-xml-parser'
 import type { SourceCourse, SourceExtent, SourceGroup, SourcePlan, SourceRole, SourceSeason } from '../src/lib/sourceTypes.ts'
@@ -41,6 +42,22 @@ function text(value: unknown): string {
   return ''
 }
 
+/**
+ * Removes e-mail addresses (also "jan(at)fel.cvut.cz") from text that leaves the server. The
+ * quantifiers are bounded so a long run of letters without an "@" cannot take quadratic time.
+ */
+export function redactEmails(value: string): string {
+  return value.replace(/[A-Za-z0-9._%+-]{1,64}(?:@|\s?[([]\s?(?:at|zavináč)\s?[)\]]\s?)[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}/gi, '…')
+}
+
+/**
+ * Free text from the XML, cleaned for passing on. Bílá kniha escapes some KOS texts twice
+ * ("Grammar &amp;amp; Vocabulary"), so entities left after XML parsing are decoded once more.
+ */
+function cleanText(value: unknown): string {
+  return redactEmails(decodeEntities(text(value)))
+}
+
 function num(value: unknown): number {
   const n = Number(text(value).replace(',', '.'))
   return Number.isFinite(n) ? n : 0
@@ -48,7 +65,7 @@ function num(value: unknown): number {
 
 /** The "Generated on …" comment Bílá kniha puts at the top of every export. */
 export function generatedAt(xml: string): string | null {
-  const iso = xml.match(/<!--\s*Generated on\s+([0-9T:.+-]+)\s*-->/)?.[1]
+  const iso = xml.match(/<!--\s*Generated on\s+([0-9T:.+Z-]+)\s*-->/)?.[1]
   if (!iso) return null
   const date = new Date(iso.replace(/(\.\d{3})\d+/, '$1'))
   return Number.isFinite(date.getTime()) ? date.toISOString() : null
@@ -89,13 +106,13 @@ function parseCourseNode(p: Node): SourceCourse {
     .map(s => text(s.sem_id))
     .filter(s => /^B\d{2}[12]$/.test(s))
   const requisites = arr<Node>((p.vztahy as Node | undefined)?.vztah)
-    .map(v => text(v.text))
+    .map(v => cleanText(v.text))
     .filter(Boolean)
   return {
     id,
     code: text(p.kod).toUpperCase(),
-    name: text(p.nazev),
-    nameEn: text(p.nazev_an),
+    name: cleanText(p.nazev),
+    nameEn: cleanText(p.nazev_an),
     credits: num(p.kredity),
     completion: text(p.zpuszak),
     extent: parseExtent(text(p.rozsah)),
@@ -105,7 +122,7 @@ function parseCourseNode(p: Node): SourceCourse {
     webUrl: safeHttpUrl(text(p.html_adr)),
     bkUrl: id ? `${BK_ORIGIN}/cs/predmet${id}.html` : '',
     requisites: [...new Set(requisites)],
-    annotation: text(texts.anotace),
+    annotation: cleanText(texts.anotace),
   }
 }
 
@@ -167,7 +184,16 @@ export function parsePlanXml(planXml: string, pathXml?: string): SourcePlan {
     totalCredits,
     groups,
     courses,
-    recommendedSemester: pathXml ? parsePathXml(pathXml, byId) : {},
+    recommendedSemester: pathXml ? recommended(pathXml, byId) : {},
+  }
+}
+
+/** The recommended path is optional: if it cannot be read, the plan still loads without it. */
+function recommended(pathXml: string, byId: Map<string, SourceCourse>): Record<string, number> {
+  try {
+    return parsePathXml(pathXml, byId)
+  } catch {
+    return {}
   }
 }
 
@@ -214,11 +240,11 @@ export function parseCourseSyllabus(xml: string): CourseSyllabus {
   if (!root || !text(root.kod)) throw new Error('Bílá kniha did not return a course.')
   const texts = (root.texty || {}) as Node
   return {
-    requirements: text(texts.pozadavky),
-    lectures: text(texts.osnova),
-    exercises: text(texts.osnova_cv),
-    content: text(texts.obsah),
-    literature: text(texts.literat),
+    requirements: cleanText(texts.pozadavky),
+    lectures: cleanText(texts.osnova),
+    exercises: cleanText(texts.osnova_cv),
+    content: cleanText(texts.obsah),
+    literature: cleanText(texts.literat),
   }
 }
 
@@ -246,24 +272,50 @@ export function parseCourseIndex(html: string): Map<string, string> {
   return new Map(parseCourseIndexEntries(html).map(e => [e.code, e.id]))
 }
 
+const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ' }
+
+/** Decodes HTML entities in one pass, so "&amp;lt;" becomes "&lt;", not "<". */
 function decodeEntities(text: string) {
-  return text.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  return text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,6}));/gi, (match, dec: string, hex: string, name: string) => {
+    if (name) return ENTITIES[name.toLowerCase()] ?? match
+    const code = dec ? Number(dec) : parseInt(hex, 16)
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match
+  })
 }
 
 const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
-/** Matches a code prefix or all words of the name, accents ignored; code matches first. */
+/** Folded codes and names, computed once per index (the index itself is cached for hours). */
+const folded = new WeakMap<IndexEntry[], { code: string; name: string }[]>()
+
+/**
+ * Matches a code prefix, all words of the name, or the abbreviation inside a code ("laga" finds
+ * B0B01LAGA), accents ignored; in that order.
+ */
 export function searchIndex(entries: IndexEntry[], query: string, limit = 20): IndexEntry[] {
   const q = fold(query.trim())
   if (q.length < 2) return []
+  let keys = folded.get(entries)
+  if (!keys || keys.length !== entries.length) {
+    keys = entries.map(e => ({ code: fold(e.code), name: fold(e.name) }))
+    folded.set(entries, keys)
+  }
   const words = q.split(/\s+/).filter(Boolean)
-  const byCode = entries.filter(e => fold(e.code).startsWith(q))
-  const byName = entries.filter(e => !fold(e.code).startsWith(q) && words.every(w => fold(e.name).includes(w)))
+  const byCode: IndexEntry[] = []
+  const byName: IndexEntry[] = []
+  const inCode: IndexEntry[] = []
+  entries.forEach((e, i) => {
+    const k = keys[i]
+    if (k.code.startsWith(q)) byCode.push(e)
+    else if (words.every(w => k.name.includes(w))) byName.push(e)
+    else if (q.length >= 3 && words.length === 1 && k.code.includes(q)) inCode.push(e)
+  })
   // Name matches: Czech bachelor courses first (B0B…, B3B…, BAB…), then other Czech courses,
   // then English variants (BE…) and old codes (A…). The index order is alphabetical by name.
   const rank = (code: string) => (/^BE/.test(code) || /^A/.test(code) ? 2 : /^(B[0-9A-Z]B|BA)/.test(code) ? 0 : 1)
   byName.sort((a, b) => rank(a.code) - rank(b.code))
-  return [...byCode, ...byName].slice(0, limit)
+  inCode.sort((a, b) => rank(a.code) - rank(b.code))
+  return [...byCode, ...byName, ...inCode].slice(0, limit)
 }
 
 async function fetchText(path: string): Promise<string> {

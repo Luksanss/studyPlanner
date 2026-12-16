@@ -23,16 +23,35 @@ export interface KosConfig {
 type Env = Record<string, string | undefined>
 const processEnv = (): Env => (globalThis as { process?: { env: Env } }).process?.env ?? {}
 
+const BAD_URL = 'KOSAPI_BASE_URL a KOSAPI_TOKEN_URL musí být https adresy na cvut.cz.'
+
+/** True for an https URL whose host really is cvut.cz or under it, with no credentials, query or fragment. */
+function isCvutUrl(raw: string): boolean {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return false
+  }
+  // A backslash is a slash to the URL parser, so "evil.test\.cvut.cz" would have host evil.test.
+  return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash && !/[\\\s]/.test(raw)
+    && (url.hostname === 'cvut.cz' || url.hostname.endsWith('.cvut.cz'))
+}
+
 /** Reads KOSAPI_* variables; returns null unless the four required ones are set. */
 export function kosConfig(env: Env = processEnv()): KosConfig | null {
-  const baseUrl = env.KOSAPI_BASE_URL?.replace(/\/+$/, '')
-  const tokenUrl = env.KOSAPI_TOKEN_URL
+  const baseUrl = env.KOSAPI_BASE_URL?.trim().replace(/\/+$/, '')
+  const tokenUrl = env.KOSAPI_TOKEN_URL?.trim()
   const clientId = env.KOSAPI_CLIENT_ID
   const clientSecret = env.KOSAPI_CLIENT_SECRET
   if (!baseUrl || !tokenUrl || !clientId || !clientSecret) return null
-  for (const url of [baseUrl, tokenUrl]) if (!/^https:\/\/[^/]+\.cvut\.cz\//.test(`${url}/`)) throw new Error('KOSapi URLs must be https on cvut.cz.')
+  // The token URL receives the client secret, so a lookalike host must never pass.
+  for (const url of [baseUrl, tokenUrl]) if (!isCvutUrl(url)) throw new Error(BAD_URL)
   return { baseUrl, tokenUrl, clientId, clientSecret, scope: env.KOSAPI_SCOPE ?? '' }
 }
+
+/** A failure KOSapi status can show as it is: Czech, short, and never containing the secret. */
+class KosError extends Error {}
 
 let token: { value: string; expires: number; key: string } | null = null
 
@@ -51,7 +70,10 @@ async function accessToken(config: KosConfig): Promise<string> {
     signal: AbortSignal.timeout(15_000),
   })
   const json = (await response.json().catch(() => null)) as { access_token?: string; expires_in?: number; error_description?: string; error?: string } | null
-  if (!response.ok || !json?.access_token) throw new Error(`KOSapi token request failed (${response.status}): ${json?.error_description || json?.error || 'no token'}`)
+  if (response.status === 400 || response.status === 401 || response.status === 403) {
+    throw new KosError(`KOSapi nepřijal přihlášení aplikace (${response.status}${json?.error ? `, ${json.error}` : ''}). Zkontroluj KOSAPI_CLIENT_ID, KOSAPI_CLIENT_SECRET a KOSAPI_SCOPE.`)
+  }
+  if (!response.ok || !json?.access_token) throw new KosError(`KOSapi nevydal přístupový token (${response.status}).`)
   // Renew a minute early; KOSapi does not document token lifetimes.
   token = { value: json.access_token, expires: Date.now() + Math.max(60, (json.expires_in ?? 300) - 60) * 1000, key }
   return token.value
@@ -67,7 +89,7 @@ export async function kosGet(config: KosConfig, path: string, params: Record<str
     signal: AbortSignal.timeout(20_000),
   })
   if (response.status === 401) token = null
-  if (!response.ok) throw new Error(`KOSapi returned ${response.status} for ${path}`)
+  if (!response.ok) throw new KosError(`KOSapi vrátil chybu ${response.status} pro ${path}.`)
   return response.text()
 }
 
@@ -116,15 +138,16 @@ export async function kosStatus(env?: Env): Promise<KosStatus> {
   let config: KosConfig | null
   try {
     config = kosConfig(env)
-  } catch (error) {
-    return { configured: true, ok: false, error: error instanceof Error ? error.message : 'Invalid configuration.' }
+  } catch {
+    return { configured: true, ok: false, error: BAD_URL }
   }
   if (!config) return { configured: false }
   try {
     const [entry] = parseAtom(await kosGet(config, '/semesters/current'))
-    if (!entry) return { configured: true, ok: false, error: 'KOSapi returned no semester.' }
+    if (!entry) return { configured: true, ok: false, error: 'KOSapi nevrátil žádný semestr.' }
     return { configured: true, ok: true, semester: textOf(entry.content.code) || entry.title, semesterName: textOf(entry.content.name) || entry.title }
   } catch (error) {
-    return { configured: true, ok: false, error: error instanceof Error ? error.message : 'KOSapi request failed.' }
+    // Network errors and timeouts carry platform text in English; KosError is already readable.
+    return { configured: true, ok: false, error: error instanceof KosError ? error.message : 'KOSapi neodpovídá. Zkus to později.' }
   }
 }
