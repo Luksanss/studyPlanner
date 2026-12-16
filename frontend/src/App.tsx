@@ -4,7 +4,7 @@ import { activePlan, completedCodes, earnedCredits, moveWarnings, plannedCredits
 import { exportRaw, exportStudy, loadStudy, saveStudy, STORAGE_KEY } from './lib/storage'
 import { initialState } from './lib/catalogue'
 import { catalogueIsStale, describeChanges, fetchCatalogueUpdate, lookupCourse, syncCatalogue } from './lib/sources'
-import { clearFeedUrls, saveFeedUrls, type FeedUrls } from './lib/feeds'
+import { clearFeedUrls, FEEDS_KEY, saveFeedUrls, type FeedUrls } from './lib/feeds'
 import type { IssueAction } from './lib/insights'
 import Header, { type View } from './components/Header'
 import Overview from './components/Overview'
@@ -46,11 +46,39 @@ export default function App() {
   const stateRef = useRef(state)
   stateRef.current = state
 
-  /** The single write path: validates, refuses to overwrite another tab's newer data, keeps one undo step. */
+  /**
+   * Takes over what another tab saved, so two open tabs never fight over the same record. The undo
+   * step goes away with it: it would roll back the other tab's change too.
+   */
+  function adoptFromDisk(): boolean {
+    if (localStorage.getItem(STORAGE_KEY) === diskSnapshot.current) return true
+    const fromDisk = loadStudy()
+    if (fromDisk.error) {
+      setError('Data se změnila v jiné kartě a nejdou načíst. Obnov stránku.')
+      return false
+    }
+    // The other tab may have repaired unreadable data (restored a backup): leave recovery mode then.
+    if (recoveryRequired.current) setError('')
+    diskSnapshot.current = fromDisk.raw
+    recoveryRequired.current = false
+    stateRef.current = fromDisk.state
+    setState(fromDisk.state)
+    setUndo(null)
+    return true
+  }
+
+  /** Before a write: if another tab saved in the meantime, load its data and let the user redo the change. */
+  function changedElsewhere(): boolean {
+    if (localStorage.getItem(STORAGE_KEY) === diskSnapshot.current) return false
+    if (adoptFromDisk()) setError('Mezitím se data změnila v jiné kartě. Načetl jsem je, zopakuj prosím poslední úpravu.')
+    return true
+  }
+
+  /** The single write path: validates, never overwrites another tab's newer data, keeps one undo step. */
   function commit(next: StudyState, message: string, recover = false): boolean {
     try {
       if (recoveryRequired.current && !recover) throw new Error('Nejprve obnov data ze zálohy nebo nahraj výpis.')
-      if (!recover && localStorage.getItem(STORAGE_KEY) !== diskSnapshot.current) throw new Error('Data byla změněna v jiné kartě. Obnov stránku před další úpravou.')
+      if (!recover && changedElsewhere()) return false
       next = { ...next, updatedAt: new Date().toISOString() }
       validateState(next)
       saveStudy(next)
@@ -70,9 +98,8 @@ export default function App() {
   }
 
   function undoLast() {
-    if (!undo) return
+    if (!undo || changedElsewhere()) return
     try {
-      if (localStorage.getItem(STORAGE_KEY) !== diskSnapshot.current) throw new Error('Data se změnila v jiné kartě.')
       saveStudy(undo)
       diskSnapshot.current = localStorage.getItem(STORAGE_KEY)
       stateRef.current = undo
@@ -92,6 +119,11 @@ export default function App() {
     syncing.current = true
     try {
       const update = await fetchCatalogueUpdate(stateRef.current, manual)
+      // The automatic refresh steps aside if another tab saved meanwhile (most likely its own refresh).
+      if (!manual && localStorage.getItem(STORAGE_KEY) !== diskSnapshot.current) {
+        adoptFromDisk()
+        return ''
+      }
       const { state: next, changes } = syncCatalogue(stateRef.current, update.plan, update.extra, { generatedAt: update.generatedAt, syncedAt: new Date().toISOString() })
       const message = changes.length ? `Předměty aktualizovány z Bílé knihy: ${describeChanges(changes)}.` : 'Předměty odpovídají Bílé knize.'
       if (!commit(next, changes.length || manual ? message : '')) throw new Error('Aktualizaci se nepodařilo uložit.')
@@ -114,8 +146,12 @@ export default function App() {
   }, [toast])
 
   useEffect(() => {
+    // Another tab saved: follow it quietly (the daily catalogue refresh alone writes once a day).
+    // key === null means that tab cleared the whole storage.
     const listener = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY) setError('Data se změnila v jiné kartě. Obnov stránku před dalšími úpravami, aby se plány nepřepsaly.')
+      if (event.storageArea !== localStorage) return
+      if (event.key === STORAGE_KEY || event.key === null) adoptFromDisk()
+      if (event.key === FEEDS_KEY || event.key === null) setFeedVersion(v => v + 1)
     }
     window.addEventListener('storage', listener)
     return () => window.removeEventListener('storage', listener)
@@ -231,7 +267,10 @@ export default function App() {
   }
 
   function resetStudy() {
-    if (!recoveryRequired.current && localStorage.getItem(STORAGE_KEY) !== diskSnapshot.current) throw new Error('Data se změnila v jiné kartě. Obnov stránku a zkus reset znovu.')
+    if (!recoveryRequired.current && localStorage.getItem(STORAGE_KEY) !== diskSnapshot.current) {
+      adoptFromDisk()
+      throw new Error('Mezitím se data změnila v jiné kartě. Načetl jsem je, zkus reset znovu.')
+    }
     const fresh = initialState()
     try {
       localStorage.removeItem(STORAGE_KEY)
