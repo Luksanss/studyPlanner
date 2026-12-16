@@ -14,12 +14,16 @@ export default function Modal({ label, onClose, children, variant = 'dialog', wi
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     if (dialog && !dialog.open) dialog.showModal()
     const prior = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = prior
       dialog?.close()
+      // React has already removed the dialog when this runs, so the browser does not hand focus
+      // back by itself. Return it to what opened the dialog, if that is still on the page.
+      if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true })
     }
   }, [])
   return <dialog
