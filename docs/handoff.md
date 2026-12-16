@@ -28,27 +28,44 @@ root `.vite/` are leftovers that hold only Vite cache metadata.
 
 ## Working copy state
 
-`main` is pushed to `origin/main`; there are no other local branches. As of 2026-12-12 it carries:
+`main` is pushed to `origin/main`; there are no other local branches. As of 2026-12-16 it carries:
 - **the Claude Design redesign**: every screen rebuilt, see "Code map";
 - **the Poradce** study advisor on the Claude API;
 - **the Bílá kniha catalogue**, the Anketa links, the calendar feeds and the KOSapi client;
-- **the credit-rule checks** from the study regulations.
+- **the credit-rule checks** from the study regulations;
+- **CI and automatic deploys** (2026-12-16): every push to `main` goes live on Vercel and on
+  GitHub Pages without a manual step;
+- **drag and drop rebuilt on `@dnd-kit/core`** (2026-12-16): touch, keyboard and a drop dock;
+- **tabs follow each other's saves** instead of warning (2026-12-16).
 
-Two remote branches matter: `origin/gh-pages` is the built V1 served at
-<https://luksanss.github.io/studyPlanner/>, and `origin/full-stack` is an abandoned April 2026
-V1 experiment with an Express `backend/server.js`. That branch was never merged and V2 does
-not depend on it.
+Remote branches: `origin/gh-pages` is history only since 2026-12-16 (Pages now deploys from
+the workflow, see below); its tip is the last branch deploy, and before that a September 2026
+V2 build, not V1 as an earlier handoff said. `origin/full-stack` is an abandoned April 2026 V1
+experiment with an Express `backend/server.js`; it was never merged and V2 does not depend on it.
+
+**CI** is `.github/workflows/ci.yml`. On every push and pull request: `npm ci`, `npm test`,
+`npm run build`, `npm run lint` on Node 26. On a push to `main` a second job builds with
+`VITE_API_BASE=https://semester-planner-eta.vercel.app/` and deploys it to Pages with
+`actions/upload-pages-artifact` + `actions/deploy-pages` (Pages source: GitHub Actions, set
+2026-12-16). A run whose commit is no longer the tip of `main` skips the deploy, so an older
+build never lands on a newer one.
+
+**Live on GitHub Pages:** <https://luksanss.github.io/studyPlanner/>. Static, so its `/api` calls
+go to the Vercel deployment across origins; `server/cors.ts` allows exactly
+`https://luksanss.github.io`. Verified from that origin on 2026-12-16: search, plan, feed
+validation and advisor status all answered. That origin's localStorage may still hold data
+from the September build; the same key and migrations read it.
 
 **Live on Vercel since 2026-12-12:** <https://semester-planner-eta.vercel.app>.
-- Project `luksanss/semester-planner`, linked from `frontend/` with the Vercel CLI. `.vercel/`
-  is git-ignored.
+- Project `luksanss/semester-planner`. Since 2026-12-16 it is **connected to the GitHub repo**
+  with Root Directory `frontend`, so every push to `main` deploys production. The Vercel GitHub
+  App is installed for this one repository only.
 - Build settings are pinned in `frontend/vercel.json`.
-- Deploy with `cd frontend && npx vercel@69 deploy --prod`; a plain `deploy` gives a preview URL.
+- No CLI deploy is needed any more. `frontend/.vercel/` (git-ignored) still links the CLI for
+  `vercel ls`, `inspect` and `project` commands. A CLI deploy from `frontend/` has not been
+  tried since the Root Directory changed and probably needs to run from the repo root.
 - The CLI login belongs to the user. It expired once and was renewed with
   `npx vercel@69 login`, a device flow the user approves.
-- The GitHub repo is **not connected**: `vercel link` could not reach it, because the Vercel
-  GitHub app has no access. Pushes therefore don't deploy until the user connects it in the
-  Vercel dashboard (Project → Settings → Git).
 - At the first deploy, `/`, `/api/plan`, `/api/search`, `/api/course`, `/api/kos/status`,
   `/api/feed` validation and `/api/advisor` (503 without a key) all answered correctly.
 - The first index lookup after a cold start takes about 8 s, because it fetches the 3.9 MB FEL
@@ -65,17 +82,21 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   `server/handlers.ts`. The middleware streams response bodies, which the advisor needs.
 - `/api/*` needs internet access to bilakniha.cvut.cz.
 - `npm run preview` does **not** serve `/api`.
-- Secrets go in `frontend/.env.local` (git-ignored). Only the `KOSAPI_`, `ANTHROPIC_` and
-  `ADVISOR_` variables are loaded, into the server process only. `frontend/.env.example`
-  documents them.
+- Secrets go in `frontend/.env.local` (git-ignored). Only the `KOSAPI_`, `ANTHROPIC_`,
+  `ADVISOR_` and `API_ALLOWED_ORIGINS` variables are loaded, into the server process only.
+  `frontend/.env.example` documents them.
+- `vite.config.js` sets `server.cors: false`: Vite's own CORS middleware runs before the `/api`
+  middleware, answered every preflight itself and allowed any localhost origin. With it off,
+  the dev server answers cross-origin requests the way Vercel does.
 - `.claude/launch.json` starts the dev server for this app's browser preview.
 - There is no database and no Docker.
 
 **Code map:**
-- `src/App.tsx`: the shell and the only write path, `commit` (validate, cross-tab guard, one undo
-  step). It also runs the daily catalogue refresh, the move warnings, reset, and recovery mode.
+- `src/App.tsx`: the shell and the only write path, `commit` (validate, never overwrite another
+  tab's newer save, one undo step). A `storage` event from another tab is adopted on the spot
+  (`adoptFromDisk`). It also runs the daily catalogue refresh, the move warnings, reset, and recovery mode.
 - Screens in `src/components/`:
-  - `Overview`, `PlanView`, `ResultsView`, `SettingsView`;
+  - `Overview`, `PlanView` (drag and drop on `@dnd-kit/core`), `ResultsView`, `SettingsView`;
   - `CoursePanel`, the side panel, which also handles adding a course;
   - `AdvisorView`;
   - `Onboarding`, plus `ImportDialog` and `ImportSteps`, shared by onboarding and the import
@@ -87,21 +108,23 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   - `insights.ts`: timeline, progress, issues, credit rules, requisites, `zPrep`;
   - `plan.ts`, `course.ts`, `results.ts`, `settings.ts`: helpers for each screen;
   - `sources.ts`: Bílá kniha;
+  - `api.ts`: `apiUrl`, which prefixes the build-time `VITE_API_BASE` (empty = same origin);
   - `feeds.ts`: calendars;
   - `advisor.ts`: the advisor context.
 - Server in `server/`:
   - `handlers.ts` routes `/api/plan`, `/api/course`, `/api/search`, `/api/feed`,
     `/api/kos/status` and `/api/advisor`;
   - `bilakniha.ts`, `ics.ts`, `feeds.ts`, `kosapi.ts` and `advisor.ts`;
-  - `knowledge/rules.ts` holds the rules digest.
-- Each route also has a thin Vercel function in `api/`.
-- Tests: `npm test` runs 97+ Node tests over `src/lib` and `server/`.
+  - `knowledge/rules.ts` holds the rules digest;
+  - `cors.ts`: the CORS allow-list and preflight, applied to every route in `handleApi`.
+- Each route also has a thin Vercel function in `api/`, exporting GET/POST and OPTIONS.
+- Tests: `npm test` runs 126 Node tests over `src/lib` and `server/`.
 
 ## Next action
 
-1. **Finish the Vercel setup** (deployed 2026-12-12; see Working copy state).
-   - The user sets the secrets themselves, then redeploys with `--prod`.
-   - Connecting the GitHub repo is optional; without it, deploys go through the CLI.
+1. **Vercel secrets, when wanted** (the deploy itself is automatic since 2026-12-16).
+   - The user sets the secrets themselves; the next push, or a redeploy from the dashboard,
+     picks them up.
    - `frontend/vercel.json` gives `api/advisor.ts` up to 300 s. The deploy accepted it.
    - Environment variables:
      - `ANTHROPIC_API_KEY`, and **`ADVISOR_ACCESS_TOKEN`**, otherwise anyone with the URL spends
@@ -123,7 +146,8 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
      model's context, only the CLI's own environment notes. That is the model's own report.
    - If the CLI login expires, it needs `claude auth login` in a terminal, a browser flow that
      ends with pasting a code. The desktop app's sign-in is separate.
-   - On Vercel the advisor still needs an API key (point 3).
+   - On Vercel and on Pages the advisor still needs an API key (point 3); the Pages build calls
+     the Vercel API, never the local CLI.
 3. **API key, when the user wants the advisor on the website.**
    - The user puts `ANTHROPIC_API_KEY` in `frontend/.env.local` and restarts the dev server.
    - Nothing has called Claude live yet: no real answers have been seen, the cache hit rate is
@@ -152,11 +176,28 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - **Commit straight to `main` and push** (user's choice, 2026-12-12). Make small, separate
   commits as work progresses, never one big commit at the end. It is a personal project with
   no review step.
-- **Hosting goes to Vercel, not GitHub Pages.** Bílá kniha and KOSapi both refuse
-  cross-origin browser requests, so a server-side function has to fetch them. KOSapi would
-  also need a client secret, which cannot live in a static bundle. Pages would have allowed
-  only build-time snapshots. Vercel rather than Cloudflare because parsing the 800 kB plan
-  XML would exceed the 10 ms CPU limit of Cloudflare's free Workers.
+- **The server side lives on Vercel; GitHub Pages is a static mirror that uses it.** Bílá
+  kniha and KOSapi both refuse cross-origin browser requests, so a server-side function has to
+  fetch them. KOSapi would also need a client secret, which cannot live in a static bundle.
+  Vercel rather than Cloudflare because parsing the 800 kB plan XML would exceed the 10 ms CPU
+  limit of Cloudflare's free Workers. On 2026-12-16 the user asked for the app on GitHub Pages
+  too: the Pages build gets `VITE_API_BASE` and calls the Vercel functions, which allow that
+  one origin through CORS. Never widen the allow-list to `*`.
+- **Pages deploys from the workflow, not from the `gh-pages` branch** (2026-12-16). Vercel
+  builds every pushed branch, and each `gh-pages` commit failed there as a preview because that
+  branch has no `frontend/`. Deploying the artifact from Actions pushes no branch at all.
+- **Moving courses: `@dnd-kit/core` with a drop dock** (2026-12-16, user's request: touch did
+  not work and long columns made dragging miserable).
+  - Mouse after 4 px; touch after a 250 ms press, or at once from the grip; keyboard with
+    Space and the arrows, with Czech announcements.
+  - While dragging, a dock at the bottom offers all four semesters and the pool, so nothing
+    needs scrolling; at 1280 px and wider the side column is sticky.
+  - Targets are found by hit testing (`elementFromPoint` on `data-drop`), not by dnd-kit's
+    measured rectangles, so the sticky column, auto-scroll and the dock just work.
+  - `onMove` stays the only write, so move warnings and undo are unchanged.
+- **Another tab's save is adopted, not warned about** (2026-12-16, user's request: the "Data
+  se změnila v jiné kartě" bar was noise, mostly from the daily catalogue refresh). Only a
+  write that would overwrite newer data is refused, with a request to redo the change.
 - **Course data comes from Bílá kniha, not KOSapi** (2026-12-12). Bílá kniha's XML export is
   public and regenerated nightly from KOS. It has everything the catalogue needs, including
   P/PV/V roles, group limits and enrolment conditions, which KOSapi lacks. KOSapi needs a
@@ -197,8 +238,10 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   our own words, with every rule cited by article; the full texts are not in the repo. Sources
   and gaps are in `docs/data-sources.md`. When a document changes, update the digest and its
   citations together; a test enforces that every rule is cited.
-- **Empty survey links get the Anketa results link** (`anketaLink` in `lib/sources.ts`), in the
-  form Moodle FEL's course pages use. A link the user typed stays.
+- **Empty survey links get the Anketa results link** (`anketaLink` in `lib/model.ts`):
+  the anketa-nova course results page for the last finished semester the course ran in, or the
+  results index as a fallback. The Moodle-style link used before gave "Stránka nenalezena"; the
+  `anketa-nova` migration rewrote old generated links. A link the user typed stays.
 - **New fields are optional, so `schemaVersion` stays 2.**
   - On Course: `completion`, `range`, `nameEn`, `webLink`, `bkLink`, `requisites`,
     `recommendedSemester`, `offered`, `syncedAt` and `hoursSource`.
@@ -307,9 +350,9 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 
 ## Known gaps
 
-- `npm run lint` lints JS/JSX only, not TS/TSX, so a passing lint proves nothing about V2.
-  `npm run build` (`tsc -b`) is the actual type check.
-- There is no CI (`.github/workflows/` does not exist) and no end-to-end browser tests. The unit
+- `npm run lint` lints JS only (the two config files), not TS/TSX, so a passing lint proves
+  nothing about V2. `npm run build` (`tsc -b`) is the actual type check.
+- CI runs the unit tests, build and lint, but there are no end-to-end browser tests. The unit
   tests cover `src/lib` and `server/`, not the components.
 - Some pre-redesign files are still extremely compact, with whole modules on a handful of long
   lines: `model.ts`, `imports.ts`, `storage.ts`, `catalogue.ts`. Reformat a file only in a commit
@@ -317,19 +360,20 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - No KOS PDF has gone through the new onboarding or import dialog; their preview logic is
   unit-tested with synthetic data. The advisor has not run against the live API. The feeds have
   not been tried with real links.
-- Drag and drop does not work on touch screens. In the course panel, the semester select is the
-  keyboard and touch path.
-- With two tabs of the app open, a write in one shows "Data se změnila v jiné kartě" in the
-  other. That is the intended guard, but it is noisy, because the daily catalogue refresh on
-  load also writes.
-- The live deployment is stale (see Working copy state). Where no `/api` exists (Sites, Pages,
-  `npm run preview`), lookups fail with a message and fall back to the bundled catalogue, and
-  the daily refresh skips silently.
+- Touch drag and drop was checked only with synthetic touch events in an emulated phone
+  viewport (2026-12-16), never on a real phone. Ordinary scrolling and tap-to-open are inferred
+  from the code path, not seen. iOS Safari's long press is untested.
+- Where no `/api` exists (Sites, `npm run preview`), lookups fail with a message and fall back
+  to the bundled catalogue, and the daily refresh skips silently.
 
 ## Safety constraints
 
-- **`npm run deploy` overwrites the public V1 site.** It runs `gh-pages -d dist` against
-  `origin/gh-pages`. It is not how V2 is deployed, and nobody should run it casually.
+- **A push to `main` is a production deploy**, to Vercel and to GitHub Pages at once. Run
+  `npm test` and `npm run build` before pushing; CI runs them too, but Vercel deploys in
+  parallel and does not wait for CI. The old `npm run deploy` (gh-pages) script is gone.
+- **CORS allows exactly the Pages origin** (`server/cors.ts`). Adding origins goes through
+  `API_ALLOWED_ORIGINS`, never `*`: the advisor spends the user's API credit and the feed proxy
+  carries personal calendar tokens.
 - **The user's real data exists only in their browser**, in `localStorage` under the key
   `semester-v2-study`, separately for each origin. Localhost, Pages and Sites share nothing.
   Any change to `StudyState` (`schemaVersion: 2`) must migrate that data and never drop it.
@@ -356,6 +400,18 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   to the placeholder.
 
 ## Environment traps that have cost time
+
+- **Testing drag and drop in the app's browser pane.** An emulated viewport larger than the
+  pane (e.g. 1440×900) is scaled, so `left_click_drag` coordinates land elsewhere than the
+  screenshot suggests; test at the pane's own size or dispatch mouse/touch events from
+  JavaScript. A screenshot taken while a viewport is emulated cancels a dnd-kit drag (it
+  cancels on resize), so take mid-drag screenshots only at the pane's own size. Read state a
+  frame or two after a key press: reading it in the same tick shows the previous render.
+- **Vercel builds every pushed branch.** A branch without `frontend/` fails there as a preview,
+  which is why Pages no longer deploys through `gh-pages`. Keep that in mind before pushing any
+  new branch.
+- **The shell is zsh**: an unquoted `$FILES` holding several paths is not split into words.
+  Loop over file lists inside `bash -c`, or use `${=FILES}`.
 
 - **The Claude app's preview server is not a place to leave the app running for the user.**
   The desktop app stops dev servers started with `preview_start`. If that happens mid-answer,
