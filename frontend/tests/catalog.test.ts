@@ -176,3 +176,33 @@ test('Relevance: open before planned before passed, starred and missing groups f
   assert.equal(sortRows(ctx, rows, 'code')[0].code, 'B0B01LAGA')
   assert.equal(sortRows(ctx, rows, 'hoursPerCredit')[0].hours! / sortRows(ctx, rows, 'hoursPerCredit')[0].credits <= 0.6, true)
 })
+
+test('The FEL list is saved for next time; offline, the saved copy is shown', async () => {
+  const { loadCatalogueList, SourceError } = await import('../src/lib/sources.ts')
+  const store = new Map<string, Response>()
+  const g = globalThis as unknown as { caches?: unknown; fetch: typeof fetch }
+  const realFetch = g.fetch
+  g.caches = { open: async () => ({ match: async (url: string) => store.get(url)?.clone(), put: async (url: string, r: Response) => { store.set(url, r) } }) }
+  const body = JSON.stringify({ source: 'bilakniha', generatedAt: null, fetchedAt: '2026-12-17T08:00:00Z', data: ENTRIES })
+  try {
+    let seen = 0
+    g.fetch = (async () => new Response(body, { status: 200 })) as typeof fetch
+    const first = await loadCatalogueList(bytes => { seen = bytes }, true)
+    assert.equal(first.entries.length, ENTRIES.length)
+    assert.equal(first.offline, false)
+    assert.ok(seen > 0, 'progress is reported in bytes')
+    assert.equal(store.size, 1, 'saved in Cache Storage')
+    g.fetch = (async () => { throw new TypeError('offline') }) as typeof fetch
+    const offline = await loadCatalogueList(undefined, true)
+    assert.equal(offline.offline, true)
+    assert.equal(offline.entries.length, ENTRIES.length)
+    assert.equal(offline.savedAt, first.savedAt)
+    store.clear()
+    await assert.rejects(loadCatalogueList(undefined, true), SourceError)
+    g.fetch = (async () => new Response(JSON.stringify({ error: 'Bílá kniha teď neodpovídá.' }), { status: 502 })) as typeof fetch
+    await assert.rejects(loadCatalogueList(undefined, true), /Bílá kniha teď neodpovídá/)
+  } finally {
+    g.fetch = realFetch
+    delete g.caches
+  }
+})
