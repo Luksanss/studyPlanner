@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, Info, Search, SlidersHorizontal, Star, X } from 'lucide-react'
 import { completedCodes, type StudyState } from '../lib/model'
 import {
@@ -12,24 +12,12 @@ import type { SourcePlan } from '../lib/sourceTypes'
 import { moreLabel } from '../lib/plan'
 import CatalogDetail from './CatalogDetail'
 import SemesterMenu, { StarButton } from './SemesterMenu'
-import { fmt, RoleChip } from './ui'
+import { fmt, RoleChip, usePhone } from './ui'
 import '../styles/catalog.css'
 
 const PAGE = 50
-const PHONE = '(max-width: 760px)'
 
 type ListState = { status: 'loading'; bytes: number } | { status: 'ready'; list: CatalogueList } | { status: 'error'; message: string }
-
-function usePhone() {
-  return useSyncExternalStore(
-    notify => {
-      const query = window.matchMedia(PHONE)
-      query.addEventListener('change', notify)
-      return () => query.removeEventListener('change', notify)
-    },
-    () => window.matchMedia(PHONE).matches,
-  )
-}
 
 const dateFormat = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' })
 

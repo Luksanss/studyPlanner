@@ -148,9 +148,9 @@ export const completionLabel = (completion: string) => completion.split(',').map
 /** Days whose spoken form starts with s, š, z, ž or a cluster like tř or čt take "ze". */
 const ZE_DAYS = new Set([3, 4, 6, 7, 13, 14, 16, 17, 30, 31])
 
-/** "ze 7. 9. 2026", "z 1. 10. 2026" */
-export function fromDate(iso: string) {
+/** "ze 7. 9. 2026", "z 1. 10. 2026"; without the year "ze 7. 9." (the phone header line). */
+export function fromDate(iso: string, withYear = true) {
   const d = new Date(iso)
   const day = d.getDate()
-  return `${ZE_DAYS.has(day) ? 'ze' : 'z'} ${day}. ${d.getMonth() + 1}. ${d.getFullYear()}`
+  return `${ZE_DAYS.has(day) ? 'ze' : 'z'} ${day}. ${d.getMonth() + 1}.${withYear ? ` ${d.getFullYear()}` : ''}`
 }

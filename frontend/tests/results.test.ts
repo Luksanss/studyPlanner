@@ -120,6 +120,8 @@ test('Completion and import date labels', () => {
   assert.equal(fromDate(at(1, 10)), 'z 1. 10. 2026')
   assert.equal(fromDate(at(3, 2)), 'ze 3. 2. 2026')
   assert.equal(fromDate(at(25, 12)), 'z 25. 12. 2026')
+  assert.equal(fromDate(at(7, 9), false), 'ze 7. 9.')
+  assert.equal(fromDate(at(1, 10), false), 'z 1. 10.')
 })
 
 test('Row label names the course and carries the result for screen readers', () => {

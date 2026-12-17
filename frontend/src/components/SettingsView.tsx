@@ -8,10 +8,11 @@ import {
 } from '../lib/settings'
 import type { Feeds, FeedState } from './useFeeds'
 import Modal from './Modal'
-import { when } from './ui'
+import { usePhone, when } from './ui'
 import '../styles/settings.css'
 
 const SAVE_DELAY = 600
+
 
 export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds, onSyncCatalogue, onExportBackup, onRestore, onReset }: {
   state: StudyState
@@ -26,10 +27,12 @@ export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds
 }) {
   const profile = useAutosave(state.settings, onSaveSettings)
   const [confirmReset, setConfirmReset] = useState(false)
+  const phone = usePhone()
 
   return <main className="page narrow settings-view">
     <h1 className="page-title">Nastavení</h1>
-    <p className={`page-sub ${profile.failed ? 'bad-text' : ''}`} role="status">
+    {/* Phones show only a failure; "Změny ukládám hned" stays for screen readers. */}
+    <p className={`page-sub ${profile.failed ? 'bad-text' : phone ? 'sr-only' : ''}`} role="status">
       {profile.failed ? 'Poslední změnu se nepodařilo uložit.' : 'Změny ukládám hned.'}
     </p>
 
@@ -51,7 +54,7 @@ export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds
           />
           {profile.errors.name && <span className="error" id="s-name-note">{profile.errors.name}</span>}
         </div>
-        <NumberField id="s-work" label="Práce" unit="h / týden" field="workHours" profile={profile} />
+        <NumberField id="s-work" label="Práce" unit="h / týden" field="workHours" phone={phone} profile={profile} />
         <NumberField
           id="s-limit"
           label="Týdenní limit"
@@ -59,13 +62,14 @@ export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds
           field="weekBudget"
           placeholder="nenastaven"
           hint="Práce + škola. Bez limitu ti zátěž jen sečtu."
+          phone={phone}
           profile={profile}
         />
-        <NumberField id="s-lesson" label="Výuková hodina" unit="min" field="lessonMinutes" profile={profile} />
+        <NumberField id="s-lesson" label="Výuková hodina" unit="min" field="lessonMinutes" phone={phone} profile={profile} />
       </div>
     </section>
 
-    <section className="settings-section" aria-labelledby="set-plan">
+    {!phone && <section className="settings-section" aria-labelledby="set-plan">
       <h2 id="set-plan">Studijní plán</h2>
       <label className="check-card">
         <input
@@ -78,41 +82,44 @@ export default function SettingsView({ state, feeds, onSaveSettings, onSaveFeeds
           <span>Lékařská elektronika a bioinformatika · Bc. · FEL ČVUT</span>
         </span>
       </label>
-    </section>
+    </section>}
 
     <section className="settings-section" aria-labelledby="set-cal">
       <h2 id="set-cal">Kalendáře</h2>
-      <p>Volitelné. Bez nich ti v přehledu nebudu ukazovat Dnes a Termíny.</p>
+      {!phone && <p>Volitelné. Bez nich ti v přehledu nebudu ukazovat Dnes a Termíny.</p>}
       {(['timetable', 'deadlines'] as const).map(kind => <FeedField
         key={kind}
         kind={kind}
         saved={feeds.urls[kind] ?? ''}
         state={feeds[kind]}
+        phone={phone}
         onSave={url => onSaveFeeds({ ...feeds.urls, [kind]: url })}
       />)}
-      <div className="note-line">
+      {!phone && <div className="note-line">
         <Info size={14} />
         <span>Odkazy obsahují tvůj osobní token. Nechávám je jen v tomto prohlížeči a do zálohy je nedávám.</span>
-      </div>
+      </div>}
     </section>
 
-    <CatalogueSection catalogue={state.catalogue} onSync={onSyncCatalogue} />
+    <CatalogueSection catalogue={state.catalogue} phone={phone} onSync={onSyncCatalogue} />
 
     <section className="settings-section" aria-labelledby="set-backup">
       <h2 id="set-backup">Záloha</h2>
-      <p>Odkazy na kalendáře do zálohy nedávám.</p>
+      {!phone && <p>Odkazy na kalendáře do zálohy nedávám.</p>}
       <div className="button-row">
-        <button type="button" className="btn" onClick={onExportBackup}>Stáhnout zálohu (JSON)</button>
+        <button type="button" className="btn" onClick={onExportBackup}>{phone ? 'Stáhnout zálohu' : 'Stáhnout zálohu (JSON)'}</button>
         <button type="button" className="btn" onClick={onRestore}>Obnovit ze zálohy</button>
       </div>
     </section>
 
     <section className="settings-section" aria-labelledby="set-reset">
       <h2 id="set-reset">Začít znovu</h2>
-      <div className="settings-row">
-        <span>Smažu plán, výsledky i nastavení z tohoto prohlížeče.</span>
-        <button type="button" className="btn danger-outline" onClick={() => setConfirmReset(true)}>Smazat všechna data…</button>
-      </div>
+      {phone
+        ? <button type="button" className="btn danger-outline settings-reset" onClick={() => setConfirmReset(true)}>Smazat všechna data…</button>
+        : <div className="settings-row">
+            <span>Smažu plán, výsledky i nastavení z tohoto prohlížeče.</span>
+            <button type="button" className="btn danger-outline" onClick={() => setConfirmReset(true)}>Smazat všechna data…</button>
+          </div>}
     </section>
 
     {confirmReset && <ResetDialog
@@ -201,19 +208,21 @@ function useAutosave(settings: Settings, save: (settings: Settings) => boolean) 
   return { draft, errors, failed, change, flush, saveNow, cancel }
 }
 
-function NumberField({ id, label, unit, field, placeholder, hint, profile }: {
+function NumberField({ id, label, unit, field, placeholder, hint, phone, profile }: {
   id: string
   label: string
   unit: string
   field: SettingsField
   placeholder?: string
   hint?: string
+  /** Phones put the unit in the label ("Práce (h / týden)") and leave the field to the number. */
+  phone: boolean
   profile: Autosave
 }) {
   const error = profile.errors[field]
   const note = error ?? hint
   return <div className="field">
-    <label htmlFor={id}>{label}</label>
+    <label htmlFor={id}>{phone ? `${label} (${unit})` : label}</label>
     <div className={`unit-input ${error ? 'invalid' : ''}`}>
       <input
         id={id}
@@ -226,7 +235,7 @@ function NumberField({ id, label, unit, field, placeholder, hint, profile }: {
         onChange={e => profile.change(field, e.target.value)}
         onBlur={() => profile.flush(field)}
       />
-      <span>{unit}</span>
+      {!phone && <span>{unit}</span>}
     </div>
     {note && <span className={error ? 'error' : 'hint'} id={`${id}-note`}>{note}</span>}
   </div>
@@ -246,10 +255,12 @@ const FEED_PLACEHOLDER: Record<FeedKind, string> = {
  * One calendar link. A saved link shows masked until the field is focused, because it carries
  * a personal token. "Připojit" saves a new link, "Odpojit" removes the saved one.
  */
-function FeedField({ kind, saved, state, onSave }: {
+function FeedField({ kind, saved, state, phone, onSave }: {
   kind: FeedKind
   saved: string
   state?: FeedState
+  /** Phones: the status goes under the field as one short line, and the help only until it is connected. */
+  phone: boolean
   onSave: (url: string | undefined) => void
 }) {
   const [draft, setDraft] = useState(saved)
@@ -286,7 +297,7 @@ function FeedField({ kind, saved, state, onSave }: {
   return <div className="feed-field">
     <div className="top">
       <label htmlFor={id} className="field-label">{FEED_LABELS[kind]}</label>
-      {connected && <FeedStatus state={state} />}
+      {connected && !phone && <FeedStatus state={state} />}
     </div>
     <form className="row" noValidate onSubmit={e => { e.preventDefault(); connect() }}>
       <input
@@ -308,23 +319,27 @@ function FeedField({ kind, saved, state, onSave }: {
         ? <button type="button" className="btn" onClick={disconnect}>Odpojit</button>
         : <button type="submit" className="btn" disabled={!draft.trim()}>Připojit</button>}
     </form>
-    <details>
+    {connected && phone && <FeedStatus state={state} short />}
+    {!(connected && phone) && <details>
       <summary>Kde odkaz najdu<ChevronDown size={13} /></summary>
       <p>{FEED_HELP[kind]}</p>
-    </details>
+    </details>}
     {error && <p className="error" role="alert" id={`${id}-error`}>{error}</p>}
   </div>
 }
 
-function FeedStatus({ state }: { state?: FeedState }) {
+/** short: the phone line under the field, "připojeno · dnes 7:02"; an error there is the alert below it. */
+function FeedStatus({ state, short = false }: { state?: FeedState; short?: boolean }) {
   if (!state) return null
   if (state.status === 'loading') return <span className="feed-state muted">načítám…</span>
-  if (state.status === 'error') return <span className="feed-state bad-text"><AlertTriangle size={13} />odkaz nefunguje</span>
+  if (state.status === 'error') return short ? null : <span className="feed-state bad-text"><AlertTriangle size={13} />odkaz nefunguje</span>
+  if (short) return <span className="feed-state muted">připojeno · {when(state.fetchedAt)}</span>
   return <span className="feed-state ok-text"><Check size={13} />připojeno · načteno {when(state.fetchedAt)}</span>
 }
 
-function CatalogueSection({ catalogue, onSync }: {
+function CatalogueSection({ catalogue, phone, onSync }: {
   catalogue: StudyState['catalogue']
+  phone: boolean
   onSync: () => Promise<string>
 }) {
   const [busy, setBusy] = useState(false)
@@ -347,18 +362,25 @@ function CatalogueSection({ catalogue, onSync }: {
   const status = busy
     ? 'Aktualizuju katalog…'
     : catalogue ? `Aktualizuju jednou denně, naposledy ${when(catalogue.syncedAt)}` : 'Zatím neproběhla aktualizace'
+  const shortStatus = busy ? 'Aktualizuju katalog…' : `Bílá kniha · ${catalogue ? when(catalogue.syncedAt) : 'zatím neaktualizováno'}`
+  const action = busy
+    ? <span className="spinner" aria-hidden="true" />
+    : <button type="button" className="btn" onClick={sync}>Aktualizovat teď</button>
 
   return <section className="settings-section" aria-labelledby="set-cat">
     <h2 id="set-cat">Katalog předmětů</h2>
-    <div className="source-box" aria-busy={busy}>
-      <div>
-        <strong>Bílá kniha ČVUT</strong>
-        <span role="status">{status}</span>
-      </div>
-      {busy
-        ? <span className="spinner" aria-hidden="true" />
-        : <button type="button" className="btn" onClick={sync}>Aktualizovat teď</button>}
-    </div>
+    {phone
+      ? <div className="settings-source" aria-busy={busy}>
+          <span role="status">{shortStatus}</span>
+          {action}
+        </div>
+      : <div className="source-box" aria-busy={busy}>
+          <div>
+            <strong>Bílá kniha ČVUT</strong>
+            <span role="status">{status}</span>
+          </div>
+          {action}
+        </div>}
     {failure && <div className="alert offline" role="alert">
       <Info size={16} color="#5E6166" />
       <div>

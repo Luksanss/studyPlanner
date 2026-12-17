@@ -462,6 +462,7 @@ dialog.dialog.wide { width: min(760px, calc(100vw - 32px)); }
   .stats > div { padding: 0; border-left: 0; }
   .summary-credits { font-size: 34px; }
   .settings-grid, .form-grid, .form-grid.three, .preview-stats { grid-template-columns: 1fr 1fr; }
-  .advisor { padding: 24px 16px 0; }
+  /* The header is two rows on phones (about 90 px), not 56. */
+  .advisor { padding: 24px 16px 0; min-height: calc(100vh - 90px); }
   .error-bar { width: calc(100% - 32px); margin-top: 12px; }
 }

@@ -44,15 +44,35 @@ table.results-table .status { gap: 6px; }
 .results-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 13px; color: var(--muted); }
 .results-empty p { margin: 0; }
 
+/* ---- Phones (the MHistory board) ----
+   ResultsView renders a shorter head, the filter chips and four table columns there. The
+   overrides of .page use two classes, so they win whichever stylesheet loads first. */
 @media (max-width: 760px) {
-  .results-note { margin-left: 0; }
-  /* Phones: subject, credits, grade and result fit the screen without sideways scrolling.
-     Code, role, completion, assessment, date and teacher are in the course detail (tap a
-     row), and each row's accessible name still carries everything. */
+  .page.results-page { padding-top: 16px; gap: 16px; }
+  .results-head { display: flex; flex-direction: column; gap: 4px; }
+  .results-page .results-head .page-title { font-size: 20px; letter-spacing: 0; }
+  .results-page .results-head .page-sub { margin: 0; font-size: 12.5px; }
+
+  /* Round chips in one row; the row scrolls sideways edge to edge instead of wrapping. */
+  .results-chips { display: flex; gap: 6px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+  .results-chips::-webkit-scrollbar { display: none; }
+  .results-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--strong-line); background: var(--surface); color: var(--text); font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+  .results-chip[aria-pressed='true'] { border-color: var(--text); background: var(--text); color: #fff; }
+
+  .results-semester-head { gap: 4px 8px; }
+  .results-semester-head .h2 { font-size: 15px; }
+  .results-semester-head .mono { font-size: 11.5px; }
+  .results-semester-sum { display: block; text-align: right; font-size: 12.5px; }
+
   table.results-table { min-width: 0; }
-  table.results-table :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(5), :nth-child(6), :nth-child(8), :nth-child(9)) { display: none; }
-  table.results-table thead th { width: auto !important; }
-  table.results-table tbody td, table.results-table tbody th { padding: 9px 10px; }
-  /* Keeps the four segments on one line at 390 px with two-digit counts. */
-  .results-tools .segmented button { gap: 5px; padding: 0 8px; font-size: 12.5px; }
+  table.results-table thead th { padding: 8px; }
+  table.results-table tbody td,
+  table.results-table tbody th { padding: 10px 8px; }
+  table.results-table tbody th { font-size: 13px; }
+  table.results-table :is(thead, tbody) :is(th, td):first-child { padding-left: 12px; }
+  table.results-table :is(thead, tbody) :is(th, td):last-child { padding-right: 12px; }
+  table.results-table .results-credits { font-weight: 400; }
+  table.results-table .status { gap: 4px; }
+  /* "zapsáno" is blue text alone on phones. */
+  table.results-table .results-dot { display: none; }
 }

@@ -269,7 +269,7 @@ export default function AdvisorView({ state, onAddToPlan }: {
   return <main className="advisor">
     <header className="advisor-head">
       <h1 className="page-title">Poradce</h1>
-      <button type="button" className="link-btn" onClick={newConversation} disabled={busy || !store.messages.length}><RotateCcw size={14} />Nový rozhovor</button>
+      <button type="button" className={`link-btn ${store.messages.length ? '' : 'adv-new-empty'}`} onClick={newConversation} disabled={busy || !store.messages.length}><RotateCcw size={14} />Nový rozhovor</button>
       <p className="advisor-sources">
         Zdroje: {MAIN_SOURCES.map((d, i) => <span key={d.prefix}>{i > 0 && ' · '}<a href={d.url} target="_blank" rel="noreferrer">{d.title}</a></span>)}
       </p>
@@ -342,7 +342,7 @@ function PinnedRules({ state, summary }: { state: StudyState; summary: string | 
   return <details className="adv-pinned">
     <summary>
       <span className="adv-pinned-text"><strong>Pravidla zápisu:</strong> {rules.headline}</span>
-      <span className="adv-more">Celé<ChevronDown size={14} /></span>
+      <span className="adv-more"><span className="adv-more-label">Celé</span><ChevronDown size={14} /></span>
     </summary>
     <div className="adv-pinned-body">
       <ul>
@@ -428,11 +428,12 @@ function BotMessage({ message: m, state, status, last, busy, noRetry, onReply, o
 
 const SEASON_WORD = { winter: 'zima', summer: 'léto', both: 'zima i léto', unknown: 'období neznámé' } as const
 
-function addLabel(target: string) {
+/** "do léta", or "do léta 2027/28" when it is not the nearest summer. */
+function addTarget(target: string) {
   const sem = SEMESTERS.find(t => t.id === target)
   const word = isWinter(target) ? 'zimy' : 'léta'
   const nearest = SEMESTERS.slice(1).find(t => isWinter(t.id) === isWinter(target))?.id === target
-  return nearest || !sem ? `Přidat do ${word}` : `Přidat do ${word} ${sem.short.split(' ')[1]}`
+  return nearest || !sem ? `do ${word}` : `do ${word} ${sem.short.split(' ')[1]}`
 }
 
 function Suggestions({ set, state, onAddToPlan }: { set: SuggestionSet; state: StudyState; onAddToPlan: (code: string, semester: string) => Promise<void> }) {
@@ -507,15 +508,16 @@ function SuggestionRow({ item, semester, state, primary, onAddToPlan }: {
   else if (placedAt === semester) action = <span className="adv-action-note ok"><Check size={14} />v plánu</span>
   else if (!item.found) action = <span className="adv-action-note">není v katalogu</span>
   else if (!fits) action = <span className="adv-action-note">jen v {item.season === 'winter' ? 'zimě' : 'létě'}</span>
+  // Phones show only the verb ("Přidat", as drawn); the target stays in the accessible name.
   else action = <button type="button" className={`btn ${primary ? 'primary' : ''}`} disabled={adding} title={`Do plánu: ${semesterLabel(semester)}`} onClick={add}>
-    {placedAt ? `Přesunout do ${isWinter(semester) ? 'zimy' : 'léta'}` : addLabel(semester)}
+    <span>{placedAt ? 'Přesunout' : 'Přidat'}<span className="adv-add-target"> {placedAt ? `do ${isWinter(semester) ? 'zimy' : 'léta'}` : addTarget(semester)}</span></span>
   </button>
 
   return <li className="adv-suggestion">
     <details>
       <summary>
         <span className="adv-s-name">{item.name}</span>
-        <span className="adv-s-meta">{meta}{req && <> · <span className={req.ok ? '' : 'warn-text'}>{req.text}</span></>}</span>
+        <span className="adv-s-meta">{meta}{req && <span className={`adv-s-req ${req.ok ? 'ok' : ''}`}> · <span className={req.ok ? '' : 'warn-text'}>{req.text}</span></span>}</span>
         <span className={`adv-s-difficulty d-${item.difficulty}`} title="Odhad náročnosti"><Dots level={item.difficulty} />odhad: {DIFFICULTY_LABEL[item.difficulty]}</span>
         <ChevronDown size={14} className="adv-s-chevron" />
       </summary>
