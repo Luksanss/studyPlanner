@@ -314,6 +314,28 @@ dialog.dialog.wide { width: min(760px, calc(100vw - 32px)); }
 .menu button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 4px; font-size: 13px; cursor: pointer; }
 .menu button:hover { background: var(--hover); }
 .menu button.danger { color: var(--red); }
+/* Vybrané star and "Do semestru ▾" (components/SemesterMenu.tsx): the Plan's pool uses them too. */
+.star-btn { color: var(--faint); }
+.star-btn[aria-pressed='true'] { color: var(--blue); }
+.icon-btn.star-btn { width: 32px; height: 32px; }
+.btn.star-btn { color: var(--text); }
+.btn.star-btn svg { color: var(--faint); }
+.btn.star-btn[aria-pressed='true'] svg { color: var(--blue); }
+.semester-toggle svg { color: var(--muted); }
+.btn.primary.semester-toggle svg { color: #fff; }
+.semester-menu { position: fixed; top: auto; z-index: 60; min-width: 240px; }
+.semester-menu button { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; }
+.semester-menu .sem-line { display: flex; justify-content: space-between; gap: 16px; width: 100%; font-size: 13px; }
+.semester-menu .sem-line strong { font-weight: 600; }
+.semester-menu .sem-line .num { color: var(--muted); }
+.semester-menu button.current { cursor: default; color: var(--faint); background: none; }
+.semester-menu button.current strong, .semester-menu button.current .num { color: var(--faint); }
+.semester-menu button:disabled { opacity: 1; }
+.semester-menu .sem-warn { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--orange); }
+.menu-sep { height: 1px; margin: 4px 0; background: var(--divider); }
+.semester-menu .star-item { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
+.semester-menu .star-item svg { color: var(--blue); }
+
 .off-catalogue { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .form-grid.three { grid-template-columns: repeat(3, 1fr); }

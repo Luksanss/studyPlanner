@@ -15,15 +15,15 @@ import ImportDialog from './components/ImportDialog'
 import Modal from './components/Modal'
 import { useFeeds } from './components/useFeeds'
 import PlanView from './components/PlanView'
-import CatalogView from './components/CatalogView'
 import ResultsView from './components/ResultsView'
 import SettingsView from './components/SettingsView'
 
 const ADVISOR_KEY = 'semester-v2-advisor'
 
-// The two heavier pieces load on demand: the course panel, and the advisor (chat + rules).
+// The heavier pieces load on demand: the course panel, the advisor (chat + rules) and the Katalog.
 const CoursePanel = lazy(() => import('./components/CoursePanel'))
 const AdvisorView = lazy(() => import('./components/AdvisorView'))
+const CatalogView = lazy(() => import('./components/CatalogView'))
 
 type Panel = { kind: 'course'; code: string } | { kind: 'add' } | null
 type Dialog = { kind: 'import'; mode: 'pdf' | 'backup' } | { kind: 'variant' } | { kind: 'move'; code: string; target: string | null; warnings: string[] } | null

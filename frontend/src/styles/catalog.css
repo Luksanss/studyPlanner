@@ -60,12 +60,6 @@
 .placed-mark { width: 8px; height: 8px; border-radius: 2px; background: var(--blue-light); }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .icon-btn.chevron { width: 32px; height: 32px; color: var(--muted); }
-.star-btn { color: var(--faint); }
-.star-btn[aria-pressed='true'] { color: var(--blue); }
-.icon-btn.star-btn { width: 32px; height: 32px; }
-.btn.star-btn { color: var(--text); }
-.btn.star-btn svg { color: var(--faint); }
-.btn.star-btn[aria-pressed='true'] svg { color: var(--blue); }
 
 /* States */
 .catalog-loading { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
@@ -77,22 +71,6 @@
 @media (prefers-reduced-motion: reduce) { .loading-bar span { animation: none; width: 60%; } }
 .catalog-loading .skeleton { padding: 0; }
 .catalog-empty { display: flex; flex-direction: column; gap: 10px; padding: 16px; font-size: 14px; }
-
-/* "Do semestru ▾" */
-.semester-toggle svg { color: var(--muted); }
-.btn.primary.semester-toggle svg { color: #fff; }
-.semester-menu { position: fixed; top: auto; z-index: 60; min-width: 240px; }
-.semester-menu button { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; }
-.semester-menu .sem-line { display: flex; justify-content: space-between; gap: 16px; width: 100%; font-size: 13px; }
-.semester-menu .sem-line strong { font-weight: 600; }
-.semester-menu .sem-line .num { color: var(--muted); }
-.semester-menu button.current { cursor: default; color: var(--faint); background: none; }
-.semester-menu button.current strong, .semester-menu button.current .num { color: var(--faint); }
-.semester-menu button:disabled { opacity: 1; }
-.semester-menu .sem-warn { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--orange); }
-.menu-sep { height: 1px; margin: 4px 0; background: var(--divider); }
-.semester-menu .star-item { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; }
-.semester-menu .star-item svg { color: var(--blue); }
 
 /* Detail */
 .catalog-detail-head .back-link { display: none; align-self: flex-start; margin-bottom: 4px; }
