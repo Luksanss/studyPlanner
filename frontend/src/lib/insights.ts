@@ -5,7 +5,7 @@
 
 import {
   activePlan, completedCodes, earnedCredits, groupProgress, isPassed, plannedCourses, SEMESTERS,
-  semesterLabel, successfulEnrollments, workload, type Course, type StudyState,
+  semesterLabel, successfulEnrollments, workload, type Course, type Group, type StudyState,
 } from './model.ts'
 
 export const CURRENT_SEMESTER = SEMESTERS[0].id
@@ -208,7 +208,11 @@ export const requisitesBroken = (s: StudyState, course: Course, target?: string 
 
 // ---- "Co řešit" ----------------------------------------------------------------------
 
-export type IssueAction = { to: 'plan' } | { to: 'pool'; role: 'PV' | 'all' } | { to: 'course'; code: string } | { to: 'settings' }
+/** Where an issue's button leads. 'catalogue' opens the Katalog filtered to the group's courses. */
+export type IssueAction = { to: 'plan' } | { to: 'pool' } | { to: 'catalogue'; group: Group } | { to: 'course'; code: string } | { to: 'settings' }
+
+/** Groups the student fills by choosing among several courses, in the Katalog rather than the pool. */
+export const CHOICE_GROUPS: Group[] = ['electiveCore', 'programming', 'introduction']
 
 export interface Issue {
   kind: 'risk' | 'data'
@@ -288,8 +292,8 @@ export function issues(s: StudyState): Issue[] {
     const title = short > 0 ? `${g.name}: chybí ${short} ${plural(short, 'předmět', 'předměty', 'předmětů')}` : `${g.name}: chybí ${g.credits - have} kr.`
     const courses = `${count} ${zPrep(g.count)} ${g.count} ${plural(g.count, 'předmětu', 'předmětů', 'předmětů')}`
     const detail = g.credits ? `${have} ${zPrep(g.credits)} ${g.credits} kr. · ${courses}` : courses
-    // The pool opens on its PV tab, which holds neither compulsory, thesis nor English courses.
-    result.push({ kind: 'risk', title, detail, action: g.id === 'electiveCore' ? { to: 'pool', role: 'PV', label: 'Vybrat předmět' } : { to: 'pool', role: 'all', label: 'Naplánovat' } })
+    // A group to choose from opens the Katalog; compulsory, thesis and English courses wait in the pool.
+    result.push({ kind: 'risk', title, detail, action: CHOICE_GROUPS.includes(g.id) ? { to: 'catalogue', group: g.id, label: 'Vybrat předmět' } : { to: 'pool', label: 'Naplánovat' } })
   }
   for (const c of planned) {
     const sem = plan.placements[c.code]!

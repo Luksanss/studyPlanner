@@ -116,9 +116,23 @@ test('The unconfirmed 60 h limit is cleared once; a 60 set later is kept', () =>
   old.settings.weekBudget = 60
   const once = migrate(old)
   assert.equal(once.settings.weekBudget, null)
-  assert.deepEqual(once.migrations, ['limit-unset', 'anketa-nova'])
+  assert.deepEqual(once.migrations, ['limit-unset', 'anketa-nova', 'starred'])
   const chosen = { ...once, settings: { ...once.settings, weekBudget: 60 } }
   assert.equal(migrate(chosen).settings.weekBudget, 60)
+})
+
+test('Hand-added electives the plan has not placed start as Vybrané, once', () => {
+  const s = study()
+  delete s.migrations
+  const own = { ...s.courses.find(c => c.code === 'B3B33ROB')!, code: 'B0B99OWN', name: 'Vlastní volitelný', role: 'V' as const, group: 'other' as const }
+  const placed = { ...own, code: 'B0B99PLC', name: 'Naplánovaný volitelný' }
+  s.courses.push(own, placed)
+  s.plans[0].placements.B0B99PLC = 'B271'
+  const after = migrate(s)
+  const starred = after.courses.filter(c => c.starred).map(c => c.code)
+  assert.deepEqual(starred, ['B0B99OWN'], 'not the placed elective, not the plan\'s compulsory electives')
+  const unstarred = { ...after, courses: after.courses.map(c => (c.code === 'B0B99OWN' ? { ...c, starred: false } : c)) }
+  assert.equal(migrate(unstarred).courses.find(c => c.code === 'B0B99OWN')!.starred, false, 'runs once')
 })
 
 test('A final year with only the thesis and a little more is not flagged under the 40-credit rule', () => {
@@ -143,15 +157,18 @@ test('Generated Anketa links move to the new app; links the user typed stay', ()
 })
 
 
-test('Group shortfalls open the pool on the tab that holds the missing courses', () => {
+test('Group shortfalls open the Katalog for groups to choose from, the pool for the rest', () => {
   const s = study()
   delete s.plans[0].placements.BBAP20
+  s.enrollments = s.enrollments.filter(e => e.code !== 'BAB37ZPR' && e.code !== 'BAB31UBI')
   const list = issues(s)
   const action = (prefix: string) => list.find(i => i.title.startsWith(prefix))?.action
-  assert.deepEqual(action('Odborné povinně volitelné'), { to: 'pool', role: 'PV', label: 'Vybrat předmět' })
-  // Compulsory, thesis and English courses are not on the PV tab the pool otherwise opens on.
-  for (const prefix of ['Povinné předměty', 'Bakalářská práce', 'Angličtina', 'Programování', 'Úvod do inženýrství']) {
-    assert.deepEqual(action(prefix), { to: 'pool', role: 'all', label: 'Naplánovat' }, prefix)
+  assert.deepEqual(action('Odborné povinně volitelné'), { to: 'catalogue', group: 'electiveCore', label: 'Vybrat předmět' })
+  assert.deepEqual(action('Programování'), { to: 'catalogue', group: 'programming', label: 'Vybrat předmět' })
+  assert.deepEqual(action('Úvod do inženýrství'), { to: 'catalogue', group: 'introduction', label: 'Vybrat předmět' })
+  // Compulsory, thesis and English courses are in the pool's "Musíš naplánovat".
+  for (const prefix of ['Povinné předměty', 'Bakalářská práce', 'Angličtina']) {
+    assert.deepEqual(action(prefix), { to: 'pool', label: 'Naplánovat' }, prefix)
   }
 })
 

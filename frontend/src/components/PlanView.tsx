@@ -5,36 +5,20 @@ import {
   type DragPendingEvent, type DragStartEvent, type KeyboardSensorOptions, type Modifier, type SensorProps,
   type TouchSensorOptions,
 } from '@dnd-kit/core'
-import { AlertTriangle, Check, GripVertical, Plus, RotateCcw, Search } from 'lucide-react'
-import { activePlan, completedCodes, repeatingCodes, SEMESTERS, type Course, type StudyState } from '../lib/model'
-import { CURRENT_SEMESTER, plural, progress, semesterLoad, type Load, type Progress } from '../lib/insights'
-import { searchCatalogue, type CatalogueHit } from '../lib/sources'
+import { AlertTriangle, Check, GripVertical, Plus, RotateCcw, Search, Star } from 'lucide-react'
+import { activePlan, completedCodes, repeatingCodes, SEMESTERS, type Course, type Group, type StudyState } from '../lib/model'
+import { CHOICE_GROUPS, CURRENT_SEMESTER, plural, progress, semesterLoad, type Load, type Progress } from '../lib/insights'
 import {
-  completedLine, courseFlags, defaultPoolFilter, dropMove, filterPool, groupNote, groupStatuses, groupValue, moreLabel,
-  newCatalogueHits, placementKey, planBanner, POOL_KEY, poolCounts, poolCourses, poolFlags, roomLabel, roomSemester,
-  SEASON_WORDS, searchStudy, semesterCourses, stepTarget, targetWords, weekNotes, weekParts, weekScale,
-  type CardFlag, type GroupStatus, type PoolFilter,
+  completedLine, courseFlags, dropMove, groupNote, groupStatuses, groupValue, moreLabel, placementKey, planBanner,
+  POOL_KEY, poolCourses, poolFlags, poolSize, roomLabel, roomSemester, SEASON_WORDS, semesterCourses, stepTarget,
+  targetWords, weekNotes, weekParts, weekScale, type CardFlag, type GroupStatus,
 } from '../lib/plan'
+import { StarButton } from './SemesterMenu'
 import { Bar, fmt, RoleChip, Swatch, teachingHours, type Segment } from './ui'
 import '../styles/plan.css'
 
 const NEW_VARIANT = '__new-variant__'
 const POOL_LIMIT = 6
-const SEARCH_DELAY_MS = 300
-
-const TABS: { id: PoolFilter; label: string }[] = [
-  { id: 'PV', label: 'PV' },
-  { id: 'repeat', label: 'Opakování' },
-  { id: 'all', label: 'Vše' },
-]
-
-const EMPTY_POOL: Record<PoolFilter, string> = {
-  PV: 'Žádný povinně volitelný předmět nečeká na zařazení.',
-  repeat: 'Nic k opakování mimo plán.',
-  all: 'Zásobník je prázdný. Všechno je v plánu nebo splněné.',
-}
-
-type Remote = { query: string; status: 'ok'; hits: CatalogueHit[] } | { query: string; status: 'error'; error: string }
 
 // ---- Moving courses (@dnd-kit/core) ----
 // Mouse: drag after 4 px, so a click still opens the course. Touch: a long press anywhere on a
@@ -129,19 +113,21 @@ const sentence = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}.`
 
 export interface PlanViewProps {
   state: StudyState
-  /** Initial pool tab, e.g. from a "Vybrat předmět" issue action. */
-  poolFilter?: PoolFilter
+  /** Scroll to the pool on opening ("Naplánovat" in Co řešit). */
+  focusPool?: boolean
   /** null = back to the pool; the app shows move warnings and commits. */
   onMove: (code: string, semester: string | null) => void
   onCourse: (code: string) => void
   onAdd: () => void
-  onAddFromCatalogue: (code: string) => Promise<void>
+  /** The Katalog, filtered to a group's courses when given. */
+  onBrowse: (group?: Group) => void
+  onStar: (code: string) => Promise<void>
   onSwitchPlan: (id: string) => void
   onNewVariant: () => void
   onSettings: () => void
 }
 
-export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd, onAddFromCatalogue, onSwitchPlan, onNewVariant, onSettings }: PlanViewProps) {
+export default function PlanView({ state: s, focusPool, onMove, onCourse, onAdd, onBrowse, onStar, onSwitchPlan, onNewVariant, onSettings }: PlanViewProps) {
   const plan = activePlan(s)
   const lessonMinutes = s.settings.lessonMinutes
 
@@ -157,7 +143,7 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
       scale: weekScale(s),
       groups: groupStatuses(s),
       pool,
-      counts: poolCounts(pool, repeating),
+      poolSize: poolSize(pool),
       semesters: SEMESTERS.map(sem => {
         const courses = semesterCourses(s, sem.id, repeating)
         return {
@@ -172,66 +158,26 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
   const p = board.progress
   const hasSelfStudy = board.semesters.some(sem => sem.load.selfStudy > 0)
 
-  // ---- Pool tab, search and catalogue lookup ----
+  // ---- Pool ----
 
-  const [tab, setTab] = useState<PoolFilter>(() => poolFilter ?? defaultPoolFilter(board.pool, board.repeating))
-  const [lastPoolFilter, setLastPoolFilter] = useState(poolFilter)
-  if (poolFilter !== lastPoolFilter) {
-    setLastPoolFilter(poolFilter)
-    if (poolFilter) setTab(poolFilter)
-  }
-  const [expanded, setExpanded] = useState(false)
-  const [query, setQuery] = useState('')
-  const [remote, setRemote] = useState<Remote | null>(null)
-  const [adding, setAdding] = useState<string | null>(null)
-  const [addError, setAddError] = useState('')
+  const [expanded, setExpanded] = useState({ must: false, starred: false })
+  const [starring, setStarring] = useState<string | null>(null)
   const poolRef = useRef<HTMLElement>(null)
 
-  const q = query.trim()
-  const searching = q.length > 0
-  const remoteOn = q.length >= 3
-  const loading = remoteOn && remote?.query !== q
-
   useEffect(() => {
-    if (!remoteOn) return
-    let stale = false
-    const timer = window.setTimeout(() => {
-      searchCatalogue(q).then(
-        hits => { if (!stale) setRemote({ query: q, status: 'ok', hits }) },
-        (err: unknown) => { if (!stale) setRemote({ query: q, status: 'error', error: err instanceof Error ? err.message : '' }) },
-      )
-    }, SEARCH_DELAY_MS)
-    return () => {
-      stale = true
-      window.clearTimeout(timer)
-    }
-  }, [q, remoteOn])
+    if (focusPool) poolRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [focusPool])
 
-  function revealPool() {
-    const el = poolRef.current
-    if (!el) return
-    const top = el.getBoundingClientRect().top
-    if (top < 64 || top > window.innerHeight - 160) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
+  /** The group a "Vybrat" button picks for: the first choice group still short, if any. */
+  const shortChoice = board.groups.find(g => g.status === 'short' && CHOICE_GROUPS.includes(g.id))?.id
 
-  function showElectives() {
-    setTab('PV')
-    setExpanded(false)
-    setQuery('')
-    revealPool()
-  }
-
-  async function addFromCatalogue(code: string) {
-    if (adding) return
-    setAdding(code)
-    setAddError('')
+  async function unstar(code: string) {
+    if (starring) return
+    setStarring(code)
     try {
-      await onAddFromCatalogue(code)
-    } catch (err) {
-      const detail = err instanceof Error && err.message ? ` ${err.message}` : ''
-      setAddError(`Předmět ${code} se nepodařilo přidat.${detail}`)
+      await onStar(code)
     } finally {
-      setAdding(null)
+      setStarring(null)
     }
   }
 
@@ -334,15 +280,10 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
   // Phones get "Zima 26" instead of "Zima 2026", so five targets fit in one row.
   const dock = [
     ...board.semesters.map(sem => ({ key: sem.id, label: sem.short, compact: sem.short.replace(/ 20(\d\d)$/, ' $1'), value: `${sem.credits} kr.` })),
-    { key: POOL_KEY, label: 'Zásobník', compact: 'Zásobník', value: `${board.counts.all} př.` },
+    { key: POOL_KEY, label: 'Zásobník', compact: 'Zásobník', value: `${board.poolSize} př.` },
   ]
 
   // ---- Render ----
-
-  const list = filterPool(board.pool, tab, board.repeating)
-  const shown = expanded ? list : list.slice(0, POOL_LIMIT)
-  const local = searching ? searchStudy(s, q) : []
-  const hits = remote?.status === 'ok' && remote.query === q ? newCatalogueHits(s, remote.hits) : []
 
   function hoursText(c: Course) {
     return c.hoursKnown === false ? <span className="warn-text">? h</span> : `${fmt(teachingHours(c, lessonMinutes))} h`
@@ -375,26 +316,6 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
         </span>
         {!pool && flags.length > 0 && <span className="flags">{flags.map(f => <FlagTag key={f.text} flag={f} />)}</span>}
       </span>
-    </DragItem>
-  }
-
-  function localRow(c: Course) {
-    const done = board.done.has(c.code)
-    const placed = plan.placements[c.code]
-    const where = done ? 'splněno' : placed ? SEMESTERS.find(sem => sem.id === placed)?.short : null
-    const id = `find:${c.code}`
-    return <DragItem
-      key={c.code}
-      id={id}
-      code={c.code}
-      enabled={movable(c.code)}
-      busy={drag !== null}
-      className={`result-row ${pressing === id ? 'pressing' : ''}`}
-      onOpen={open}
-    >
-      <RoleChip role={c.role} />
-      <span className="name">{c.name}</span>
-      <span className="meta">{c.credits} kr. · {c.hoursKnown === false ? '? h' : `${fmt(teachingHours(c, lessonMinutes))} h`}{where ? ` · ${where}` : ''}</span>
     </DragItem>
   }
 
@@ -433,6 +354,7 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
     {board.banner && <div className="banner" role="status">
       <strong><AlertTriangle size={16} />{board.banner.title}</strong>
       <span>{board.banner.detail}</span>
+      <button type="button" className="link-btn banner-action" onClick={() => onBrowse(shortChoice)}>Vybrat v katalogu</button>
     </div>}
 
     <DndContext
@@ -473,7 +395,7 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
                 {sem.courses.map(({ course, flags }) => card(course, flags))}
               </div>
               {board.room === sem.id
-                ? <button type="button" className="dropzone room" onClick={showElectives}><Plus size={14} />{roomLabel(p.missing)}</button>
+                ? <button type="button" className="dropzone room" onClick={() => onBrowse(shortChoice)}><Plus size={14} />{roomLabel(p.missing)}</button>
                 : <div className="dropzone">
                   <span className="hint-fine">Přetáhni sem předmět</span>
                   <span className="hint-touch">Podrž předmět a přetáhni ho sem</span>
@@ -492,75 +414,29 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
             aria-labelledby="pool-h"
             className={`card pool-card ${lit(POOL_KEY) ? 'drop-over' : ''}`}
           >
-            <div className="pool-tools">
-              <h2 id="pool-h" className="pool-title">Zásobník<span className="count">{board.counts.all}</span></h2>
-              <label className="search">
-                <Search size={14} />
-                <input
-                  type="search"
-                  aria-label="Hledat v plánu i v katalogu FEL"
-                  placeholder="Kód nebo název, i mimo plán"
-                  value={query}
-                  onChange={e => setQuery(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Escape') setQuery('') }}
-                />
-              </label>
-              {!searching && <div className="segmented" role="group" aria-label="Filtr zásobníku">
-                {TABS.map(t => <button
-                  type="button"
-                  key={t.id}
-                  aria-pressed={tab === t.id}
-                  onClick={() => {
-                    setTab(t.id)
-                    setExpanded(false)
-                  }}
-                >
-                  {t.label} <span className="mono">{board.counts[t.id]}</span>
-                </button>)}
+            <h2 id="pool-h" className="pool-title">Zásobník<span className="count">{board.poolSize}</span></h2>
+            <PoolSection
+              title="Musíš naplánovat"
+              courses={board.pool.must}
+              expanded={expanded.must}
+              onExpand={must => setExpanded({ ...expanded, must })}
+              empty={<p className="pool-ok"><Check size={14} aria-hidden="true" />Všechno povinné máš v plánu</p>}
+              render={c => card(c, poolFlags(s, c, board.repeating), true)}
+            />
+            <PoolSection
+              title={<><Star size={14} className="blue-text" fill="currentColor" aria-hidden="true" />Vybrané<span className="count">{board.pool.starred.length}</span></>}
+              courses={board.pool.starred}
+              expanded={expanded.starred}
+              onExpand={starred => setExpanded({ ...expanded, starred })}
+              empty={<p className="pool-hint">Kandidáty si označ hvězdičkou v katalogu.</p>}
+              render={c => <div key={c.code} className="pool-item">
+                {card(c, poolFlags(s, c, board.repeating), true)}
+                <StarButton starred name={c.name} busy={starring === c.code} onToggle={() => unstar(c.code)} />
               </div>}
+            />
+            <div className="pool-foot">
+              <button type="button" className="btn block" onClick={() => onBrowse()}><Search size={14} aria-hidden="true" />Procházet katalog</button>
             </div>
-
-            {!searching && <>
-              <div>{shown.map(c => card(c, poolFlags(s, c, board.repeating), true))}</div>
-              {!list.length && <p className="pool-hint">{EMPTY_POOL[tab]}</p>}
-              {list.length > POOL_LIMIT && <div className="pool-more">
-                <button type="button" className="link-btn" onClick={() => setExpanded(!expanded)}>
-                  {expanded ? 'Zobrazit méně' : moreLabel(list.length - POOL_LIMIT)}
-                </button>
-              </div>}
-            </>}
-
-            {searching && <>
-              <div className="pool-section"><span>V plánu</span></div>
-              {local.length ? local.map(localRow) : <p className="pool-hint">Ve studiu nic takového nemám.</p>}
-              <div className="pool-section">
-                <span>Katalog FEL</span>
-                <span className="pool-status" aria-live="polite">{loading ? 'hledám…' : ''}</span>
-              </div>
-              {!remoteOn && <p className="pool-hint">V katalogu hledám od 3 znaků.</p>}
-              {loading && <div className="skeleton" aria-hidden="true">
-                <span style={{ width: '70%' }} />
-                <span style={{ width: '55%' }} />
-                <span style={{ width: '62%' }} />
-              </div>}
-              {remoteOn && !loading && remote?.status === 'error' && <p className="pool-hint bad-text" role="alert">
-                Katalog FEL se nepodařilo prohledat.{remote.error ? ` ${remote.error}` : ''}
-              </p>}
-              {remoteOn && !loading && remote?.status === 'ok' && (hits.length
-                ? hits.map(h => <button
-                  type="button"
-                  key={h.code}
-                  className="result-row"
-                  disabled={!!adding}
-                  onClick={() => addFromCatalogue(h.code)}
-                >
-                  <span className="code">{h.code}</span>
-                  <span className="name">{h.name}</span>
-                  <span className="meta add">{adding === h.code ? 'přidávám…' : <><Plus size={12} />Přidat</>}</span>
-                </button>)
-                : <p className="pool-hint">V katalogu FEL nic dalšího není.</p>)}
-              {addError && <p className="pool-hint bad-text" role="alert">{addError}</p>}
-            </>}
           </DropSection>
         </aside>
       </div>
@@ -580,8 +456,29 @@ export default function PlanView({ state: s, poolFilter, onMove, onCourse, onAdd
   </main>
 }
 
+/** One part of the pool: a heading, up to six cards and "Zobrazit další N" / "Zobrazit méně". */
+function PoolSection({ title, courses, expanded, onExpand, empty, render }: {
+  title: ReactNode
+  courses: Course[]
+  expanded: boolean
+  onExpand: (expanded: boolean) => void
+  empty: ReactNode
+  render: (course: Course) => ReactNode
+}) {
+  const shown = expanded ? courses : courses.slice(0, POOL_LIMIT)
+  return <div className="pool-part">
+    <h3 className="pool-sub">{title}</h3>
+    {courses.length ? <div>{shown.map(render)}</div> : empty}
+    {courses.length > POOL_LIMIT && <div className="pool-more">
+      <button type="button" className="link-btn" onClick={() => onExpand(!expanded)}>
+        {expanded ? 'Zobrazit méně' : moreLabel(courses.length - POOL_LIMIT)}
+      </button>
+    </div>}
+  </div>
+}
+
 /**
- * A course card or search row that can be moved. It stays one role="button" with nothing
+ * A course card that can be moved. It stays one role="button" with nothing
  * focusable inside: Enter (or a click or tap) opens the course; Space picks it up for a
  * keyboard move. Passed courses only open.
  */

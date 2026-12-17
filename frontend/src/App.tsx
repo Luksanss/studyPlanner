@@ -1,11 +1,13 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Undo2, X } from 'lucide-react'
-import { activePlan, completedCodes, earnedCredits, moveWarnings, plannedCredits, repeatingCodes, validateState, type Course, type StudyState } from './lib/model'
+import { activePlan, completedCodes, earnedCredits, moveWarnings, plannedCredits, repeatingCodes, validateState, type Course, type Group, type StudyState } from './lib/model'
 import { exportRaw, exportStudy, loadStudy, saveStudy, STORAGE_KEY } from './lib/storage'
 import { initialState } from './lib/catalogue'
 import { catalogueIsStale, describeChanges, fetchCatalogueUpdate, lookupCourse, syncCatalogue } from './lib/sources'
 import { clearFeedUrls, FEEDS_KEY, saveFeedUrls, type FeedUrls } from './lib/feeds'
 import type { IssueAction } from './lib/insights'
+import { mustPlan, placeCourse } from './lib/plan'
+import { DEFAULT_FILTERS, type CatalogueFilters, type CatalogueRole, type CatalogueSort } from './lib/catalog'
 import Header, { type View } from './components/Header'
 import Overview from './components/Overview'
 import Onboarding from './components/Onboarding'
@@ -13,6 +15,7 @@ import ImportDialog from './components/ImportDialog'
 import Modal from './components/Modal'
 import { useFeeds } from './components/useFeeds'
 import PlanView from './components/PlanView'
+import CatalogView from './components/CatalogView'
 import ResultsView from './components/ResultsView'
 import SettingsView from './components/SettingsView'
 
@@ -31,8 +34,11 @@ export default function App() {
   const [view, setView] = useState<View>('overview')
   const [panel, setPanel] = useState<Panel>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
-  // Set only by an issue action ("Vybrat předmět"); cleared on ordinary navigation.
-  const [poolFilter, setPoolFilter] = useState<'PV' | 'repeat' | 'all' | undefined>(undefined)
+  // Set by "Naplánovat" in Co řešit: the plan opens scrolled to the pool. Cleared on ordinary navigation.
+  const [focusPool, setFocusPool] = useState(false)
+  // The Katalog keeps its filters while the user moves between screens.
+  const [catalogueFilters, setCatalogueFilters] = useState<CatalogueFilters>(DEFAULT_FILTERS)
+  const [catalogueSort, setCatalogueSort] = useState<CatalogueSort>('relevance')
   const [error, setError] = useState(loaded.error)
   const [toast, setToast] = useState('')
   const [undo, setUndo] = useState<StudyState | null>(null)
@@ -196,7 +202,7 @@ export default function App() {
   function applyMove(code: string, target: string | null) {
     const current = stateRef.current
     if (completedCodes(current).has(code)) return
-    commit({ ...current, plans: current.plans.map(p => (p.id === current.activePlanId ? { ...p, placements: { ...p.placements, [code]: target } } : p)) }, target ? 'Předmět přesunut.' : 'Předmět vrácen do zásobníku.')
+    commit(placeCourse(current, code, target), target ? 'Předmět přesunut.' : 'Předmět vrácen do zásobníku.')
     setDialog(null)
   }
 
@@ -208,10 +214,13 @@ export default function App() {
     else applyMove(code, target)
   }
 
-  function saveCourse(course: Course): boolean {
+  /** Saves a course; a new one goes to Vybrané unless it is compulsory, a repeat, or `star` is false. */
+  function saveCourse(course: Course, star = true): boolean {
     const current = stateRef.current
     const exists = current.courses.some(c => c.code === course.code)
-    return commit({ ...current, courses: exists ? current.courses.map(c => (c.code === course.code ? course : c)) : [...current.courses, course] }, exists ? 'Předmět uložen.' : 'Předmět přidán do zásobníku.')
+    // A new course that is neither compulsory nor a repeat would not show in the pool unstarred.
+    const added = star && course.starred === undefined && !mustPlan(course, repeatingCodes(current)) ? { ...course, starred: true } : course
+    return commit({ ...current, courses: exists ? current.courses.map(c => (c.code === course.code ? course : c)) : [...current.courses, added] }, exists ? 'Předmět uložen.' : 'Předmět přidán do zásobníku.')
   }
 
   function removeCourse(code: string) {
@@ -228,19 +237,45 @@ export default function App() {
     if (commit({ ...current, courses: current.courses.filter(c => c.code !== code), plans }, 'Předmět odebrán.')) setPanel(null)
   }
 
-  async function addFromCatalogue(code: string) {
-    if (stateRef.current.courses.some(c => c.code === code)) {
-      setPanel({ kind: 'course', code })
+  /** Vybrané: a course the study lacks is looked up in Bílá kniha and added starred. */
+  async function toggleStar(code: string) {
+    const current = stateRef.current
+    const existing = current.courses.find(c => c.code === code)
+    if (existing) {
+      const starred = !existing.starred
+      commit({ ...current, courses: current.courses.map(c => (c.code === code ? { ...c, starred } : c)) }, starred ? 'Přidáno do Vybraných.' : 'Odebráno z Vybraných.')
       return
     }
-    const { course } = await lookupCourse(code)
-    if (saveCourse(course)) setToast(`${course.name} je v zásobníku.`)
+    try {
+      const { course } = await lookupCourse(code)
+      commit({ ...stateRef.current, courses: [...stateRef.current.courses, { ...course, starred: true }] }, 'Přidáno do Vybraných.')
+    } catch (e) {
+      setError(`Předmět ${code} se nepodařilo přidat.${e instanceof Error && e.message ? ` ${e.message}` : ''}`)
+    }
+  }
+
+  /** From the Katalog: the course is looked up first if the study lacks it. */
+  async function addFromCatalogueToPlan(code: string, semester: string) {
+    try {
+      await addToPlan(code, semester)
+    } catch (e) {
+      setError(`Předmět ${code} se nepodařilo přidat.${e instanceof Error && e.message ? ` ${e.message}` : ''}`)
+    }
+  }
+
+  /** Opens the Katalog, filtered to one group's courses when given ("Vybrat předmět"). */
+  function browseCatalogue(group?: Group) {
+    if (group) {
+      const role: CatalogueRole = group === 'electiveCore' || group === 'programming' || group === 'introduction' ? group : group === 'other' ? 'V' : 'P'
+      setCatalogueFilters({ ...DEFAULT_FILTERS, scope: 'plan', roles: [role] })
+    }
+    setView('catalog')
   }
 
   async function addToPlan(code: string, semester: string) {
     if (!stateRef.current.courses.some(c => c.code === code)) {
       const { course } = await lookupCourse(code)
-      if (!saveCourse(course)) return
+      if (!saveCourse(course, false)) return
     }
     move(code, semester)
   }
@@ -255,8 +290,9 @@ export default function App() {
   function issueAction(action: IssueAction) {
     if (action.to === 'course') setPanel({ kind: 'course', code: action.code })
     else if (action.to === 'settings') setView('settings')
+    else if (action.to === 'catalogue') browseCatalogue(action.group)
     else {
-      if (action.to === 'pool') setPoolFilter(action.role === 'PV' ? 'PV' : 'all')
+      setFocusPool(action.to === 'pool')
       setView('plan')
     }
   }
@@ -307,20 +343,31 @@ export default function App() {
   }
 
   return <>
-    <Header view={view} name={state.settings.name} importedAt={state.official.importedAt} onView={v => { setPoolFilter(undefined); setView(v) }} onImport={() => setDialog({ kind: 'import', mode: 'pdf' })} />
+    <Header view={view} name={state.settings.name} importedAt={state.official.importedAt} onView={v => { setFocusPool(false); setView(v) }} onImport={() => setDialog({ kind: 'import', mode: 'pdf' })} />
     {error && <div className="error-bar" role="alert"><span>{error}</span><button type="button" className="icon-btn" aria-label="Zavřít" onClick={() => setError('')}><X size={16} /></button></div>}
     <Suspense fallback={<main className="page"><span className="spinner" /></main>}>
       {view === 'overview' && <Overview state={state} feeds={feeds} onAction={issueAction} onCourse={code => setPanel({ kind: 'course', code })} onOpenPlan={() => setView('plan')} onSettings={() => setView('settings')} />}
       {view === 'plan' && <PlanView
         state={state}
-        poolFilter={poolFilter}
+        focusPool={focusPool}
         onMove={move}
         onCourse={(code: string) => setPanel({ kind: 'course', code })}
         onAdd={() => setPanel({ kind: 'add' })}
-        onAddFromCatalogue={addFromCatalogue}
+        onBrowse={browseCatalogue}
+        onStar={toggleStar}
         onSwitchPlan={(id: string) => commit({ ...stateRef.current, activePlanId: id }, 'Varianta přepnuta.')}
         onNewVariant={() => { setVariantName(`${activePlan(state).name} – varianta`); setDialog({ kind: 'variant' }) }}
         onSettings={() => setView('settings')}
+      />}
+      {view === 'catalog' && <CatalogView
+        state={state}
+        filters={catalogueFilters}
+        sort={catalogueSort}
+        onFilters={setCatalogueFilters}
+        onSort={setCatalogueSort}
+        onCourse={(code: string) => setPanel({ kind: 'course', code })}
+        onStar={toggleStar}
+        onAddToPlan={addFromCatalogueToPlan}
       />}
       {view === 'results' && <ResultsView state={state} onImport={() => setDialog({ kind: 'import', mode: 'pdf' })} onCourse={(code: string) => setPanel({ kind: 'course', code })} />}
       {/* Once opened, the advisor stays mounted (hidden) so switching tabs does not cut off an answer. */}

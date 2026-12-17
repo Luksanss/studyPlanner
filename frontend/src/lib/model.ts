@@ -1,7 +1,7 @@
 export type Role = 'P' | 'PV' | 'V'
 export type Season = 'winter' | 'summer' | 'both' | 'unknown'
 export type Group = 'core' | 'thesis' | 'english' | 'electiveCore' | 'programming' | 'introduction' | 'other'
-export interface Course {code:string;name:string;credits:number;role:Role;season:Season;group:Group;lectures:number;practices:number;labs:number;selfStudy:number|null;hoursKnown?:boolean;range?:string;kosLink:string;surveyLink:string;note?:string;completion?:string;nameEn?:string;webLink?:string;bkLink?:string;requisites?:string[];recommendedSemester?:number;offered?:string[];syncedAt?:string;/** 'user' when the teaching hours were typed by hand (KOS gives none). */hoursSource?:'user'}
+export interface Course {code:string;name:string;credits:number;role:Role;season:Season;group:Group;lectures:number;practices:number;labs:number;selfStudy:number|null;hoursKnown?:boolean;range?:string;kosLink:string;surveyLink:string;note?:string;completion?:string;nameEn?:string;webLink?:string;bkLink?:string;requisites?:string[];recommendedSemester?:number;offered?:string[];syncedAt?:string;/** 'user' when the teaching hours were typed by hand (KOS gives none). */hoursSource?:'user';/** "Vybrané": a candidate the user starred, shown in the pool while unplaced. */starred?:boolean}
 export interface Enrollment {id:string;code:string;semester:string;credits:number;role:Role;completion:string;assessment:string;grade:string;date:string;teacher:string;source:string}
 export interface Plan {id:string;name:string;placements:Record<string,string|null>}
 export interface StudyState {schemaVersion:2;courses:Course[];enrollments:Enrollment[];plans:Plan[];activePlanId:string;settings:{name:string;workHours:number;/** Work + school hours a week the user set; null = not set. */weekBudget:number|null;lessonMinutes:number;targetCredits:number;confirmedProgramme:boolean};official:{credits:number|null;average:number|null;weightedAverage:number|null;importedAt:string|null;source:string};catalogue?:{source:'bilakniha';planId:string;syncedAt:string;generatedAt:string|null};/** One-time data migrations already applied (storage.ts). */migrations?:string[];updatedAt:string}
@@ -35,6 +35,7 @@ export function validateState(value:unknown):StudyState {
 /** Optional fields filled from Bílá kniha (sources.ts). Older backups simply lack them. */
 function validateCatalogueFields(c:Course){
  for(const k of ['completion','nameEn','range','syncedAt'] as const)if(c[k]!==undefined&&(typeof c[k]!=='string'||c[k]!.length>200))throw new Error('Neplatný katalogový údaj předmětu.')
+ if(c.starred!==undefined&&typeof c.starred!=='boolean')throw new Error('Neplatné označení předmětu.')
  for(const k of ['webLink','bkLink'] as const)if(c[k]!==undefined){if(typeof c[k]!=='string')throw new Error('Neplatný odkaz předmětu.');c[k]=safeUrl(c[k]!)||undefined}
  if(c.requisites!==undefined&&(!Array.isArray(c.requisites)||c.requisites.length>20||c.requisites.some(r=>typeof r!=='string'||r.length>2000)))throw new Error('Neplatné podmínky předmětu.')
  if(c.recommendedSemester!==undefined&&(!Number.isInteger(c.recommendedSemester)||c.recommendedSemester<1||c.recommendedSemester>20))throw new Error('Neplatný doporučený semestr.')
@@ -53,6 +54,9 @@ export function migrate(state:StudyState):StudyState{
  if(!done.has('limit-unset')){if(state.settings.weekBudget===60)state.settings={...state.settings,weekBudget:null};done.add('limit-unset')}
  // 'anketa-nova': the first Anketa links (Moodle's old form) led to "Stránka nenalezena".
  if(!done.has('anketa-nova')){state={...state,courses:state.courses.map(c=>isAutoAnketaLink(c.surveyLink)?{...c,surveyLink:anketaLink(c.code,c.offered)}:c)};done.add('anketa-nova')}
+ // 'starred': the pool became "Musíš naplánovat" + "Vybrané". Electives the user added by hand and has not
+ // placed stay visible as Vybrané; compulsory electives of the plan are left to the catalogue.
+ if(!done.has('starred')){const passed=completedCodes(state),placements=activePlan(state).placements;state={...state,courses:state.courses.map(c=>c.role==='V'&&!passed.has(c.code)&&!placements[c.code]&&c.starred===undefined?{...c,starred:true}:c)};done.add('starred')}
  return {...state,migrations:[...done]}
 }
 

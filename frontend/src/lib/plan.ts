@@ -1,5 +1,5 @@
 // Pure helpers for the "Plán semestrů" screen (components/PlanView.tsx): the pool of unplaced
-// courses and its tabs, local search, the requirement groups after this plan, the shortfall
+// courses (what must be planned, and the starred Vybrané), the requirement groups after this plan, the shortfall
 // banner, the semester with room for the missing credits, the weekly-load bar on one shared
 // scale, the flags on a course card, and what a drag-and-drop move asks for. Nothing here
 // writes data.
@@ -12,8 +12,6 @@ import {
   CURRENT_SEMESTER, isWinter, plural, progress, requisitesBroken, seasonMismatch, semesterLoad, zPrep,
   type Load,
 } from './insights.ts'
-
-export type PoolFilter = 'PV' | 'repeat' | 'all'
 
 /** The last planned semester, kept for the bachelor's thesis and state exams. */
 export const THESIS_SEMESTER = SEMESTERS[SEMESTERS.length - 1].id
@@ -43,65 +41,52 @@ export function semesterCourses(s: StudyState, id: string, repeating = repeating
 
 // ---- Pool ---------------------------------------------------------------------------
 
+/** "Musíš naplánovat": compulsory courses (incl. thesis and English) and repeats. */
+export function mustPlan(c: Course, repeating: Set<string>) {
+  return c.role === 'P' || repeating.has(c.code)
+}
+
+export interface Pool {
+  /** Compulsory courses and repeats the active plan has not placed. */
+  must: Course[]
+  /** "Vybrané": starred candidates the active plan has not placed. */
+  starred: Course[]
+}
+
 /**
- * "Zásobník": every course that is neither passed nor placed in the active plan. Repeats
- * first, then by role; courses outside the catalogue sink to the end, the rest go by name.
+ * "Zásobník": the unplaced courses that need a place (repeats first, then by role) and the
+ * starred candidates. Other unplaced courses (the plan's compulsory electives, say) live in the
+ * catalogue. Courses outside the catalogue sink to the end, the rest go by name.
  */
-export function poolCourses(s: StudyState, repeating = repeatingCodes(s)): Course[] {
+export function poolCourses(s: StudyState, repeating = repeatingCodes(s)): Pool {
   const done = completedCodes(s)
   const placements = activePlan(s).placements
   const urgency = byUrgency(repeating)
-  return s.courses
-    .filter(c => !done.has(c.code) && !placements[c.code])
-    .sort((a, b) =>
-      urgency(a, b)
-      || Number(outsideCatalogue(s, a)) - Number(outsideCatalogue(s, b))
-      || a.name.localeCompare(b.name, 'cs'))
-}
-
-export function filterPool(pool: Course[], filter: PoolFilter, repeating: Set<string>) {
-  if (filter === 'PV') return pool.filter(c => c.role === 'PV')
-  if (filter === 'repeat') return pool.filter(c => repeating.has(c.code))
-  return pool
-}
-
-export function poolCounts(pool: Course[], repeating: Set<string>): Record<PoolFilter, number> {
+  const order = (a: Course, b: Course) =>
+    urgency(a, b)
+    || Number(outsideCatalogue(s, a)) - Number(outsideCatalogue(s, b))
+    || a.name.localeCompare(b.name, 'cs')
+  const open = s.courses.filter(c => !done.has(c.code) && !placements[c.code])
   return {
-    PV: filterPool(pool, 'PV', repeating).length,
-    repeat: filterPool(pool, 'repeat', repeating).length,
-    all: pool.length,
+    must: open.filter(c => mustPlan(c, repeating)).sort(order),
+    starred: open.filter(c => !mustPlan(c, repeating) && c.starred).sort(order),
   }
 }
 
-/** The tab the pool opens on: compulsory electives, unless there are none left. */
-export function defaultPoolFilter(pool: Course[], repeating: Set<string>): PoolFilter {
-  return poolCounts(pool, repeating).PV ? 'PV' : 'all'
-}
+export const poolSize = (pool: Pool) => pool.must.length + pool.starred.length
 
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-
-/** Code or name (Czech or English), ignoring case and diacritics. */
-export function matchesQuery(c: Course, query: string) {
-  const q = fold(query.trim())
-  if (!q) return false
-  return [c.code, c.name, c.nameEn ?? ''].some(v => fold(v).includes(q))
-}
-
-/** The study's own courses that match: unplaced first, then placed, then passed ones. */
-export function searchStudy(s: StudyState, query: string, limit = 20): Course[] {
-  const done = completedCodes(s)
-  const placements = activePlan(s).placements
-  const rank = (c: Course) => (done.has(c.code) ? 2 : placements[c.code] ? 1 : 0)
-  return s.courses
-    .filter(c => matchesQuery(c, query))
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'cs'))
-    .slice(0, limit)
-}
-
-/** Catalogue hits the study does not already have. */
-export function newCatalogueHits<T extends { code: string }>(s: StudyState, hits: T[]): T[] {
-  const known = new Set(s.courses.map(c => c.code))
-  return hits.filter(h => !known.has(h.code))
+/**
+ * The study with a course moved in the active plan. A course put back into the pool that it
+ * would not otherwise show in (not compulsory, not a repeat) is starred, so it lands in Vybrané.
+ */
+export function placeCourse(s: StudyState, code: string, target: string | null): StudyState {
+  const course = s.courses.find(c => c.code === code)
+  const star = target === null && !!course && !course.starred && !mustPlan(course, repeatingCodes(s))
+  return {
+    ...s,
+    courses: star ? s.courses.map(c => (c.code === code ? { ...c, starred: true } : c)) : s.courses,
+    plans: s.plans.map(p => (p.id === s.activePlanId ? { ...p, placements: { ...p.placements, [code]: target } } : p)),
+  }
 }
 
 export const SEASON_WORDS: Record<Season, string> = { winter: 'zima', summer: 'léto', both: 'zima i léto', unknown: 'období ?' }

@@ -2,11 +2,12 @@ import { Upload } from 'lucide-react'
 import { Logo } from './ui'
 import { fromDate } from '../lib/results'
 
-export type View = 'overview' | 'plan' | 'results' | 'advisor' | 'settings'
+export type View = 'overview' | 'plan' | 'catalog' | 'results' | 'advisor' | 'settings'
 
 const NAV: { id: View; label: string }[] = [
   { id: 'overview', label: 'Přehled' },
   { id: 'plan', label: 'Plán' },
+  { id: 'catalog', label: 'Katalog' },
   { id: 'results', label: 'Výsledky' },
   { id: 'advisor', label: 'Poradce' },
 ]

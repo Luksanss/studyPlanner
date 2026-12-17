@@ -3,7 +3,7 @@
 // (self-study estimate, note, survey link, plan placements) are never touched.
 
 import { anketaLink, isAutoAnketaLink, type Course, type Group, type Role, type StudyState } from './model.ts'
-import type { SourceCourse, SourcePlan, SourceResponse } from './sourceTypes.ts'
+import type { CatalogueEntry, SourceCourse, SourcePlan, SourceResponse } from './sourceTypes.ts'
 import { apiUrl } from './api.ts'
 import { plural } from './insights.ts'
 
@@ -211,14 +211,94 @@ export async function fetchCatalogueUpdate(state: StudyState, fresh = false) {
   return { plan: response.data, extra, generatedAt: response.generatedAt }
 }
 
-export interface CatalogueHit {
-  code: string
-  id: string
-  name: string
+// ---- The whole FEL list (Katalog) ------------------------------------------------------------
+// About 790 kB of JSON (80 kB compressed). It is kept in the browser's Cache Storage, so the
+// Katalog opens from there and still works offline; it is fetched again once a day.
+
+const LIST_CACHE = 'semester-catalogue-v1'
+const LIST_SAVED = 'x-semester-saved-at'
+
+export interface CatalogueList {
+  entries: CatalogueEntry[]
+  /** When this copy was fetched. */
+  savedAt: string
+  /** True when the network failed and an older saved copy is shown. */
+  offline: boolean
 }
 
-/** FEL courses by code prefix or name (GET /api/search). */
-export async function searchCatalogue(query: string): Promise<CatalogueHit[]> {
-  const body = await getJson<{ results: CatalogueHit[] }>(apiUrl(`api/search?q=${encodeURIComponent(query)}`))
-  return body.results
+let listRequest: Promise<CatalogueList> | null = null
+
+async function savedList(): Promise<{ entries: CatalogueEntry[]; savedAt: string } | null> {
+  try {
+    if (typeof caches === 'undefined') return null
+    const hit = await (await caches.open(LIST_CACHE)).match(apiUrl('api/catalogue'))
+    if (!hit) return null
+    const body = (await hit.json()) as SourceResponse<CatalogueEntry[]>
+    return Array.isArray(body.data) ? { entries: body.data, savedAt: hit.headers.get(LIST_SAVED) ?? body.fetchedAt } : null
+  } catch {
+    return null
+  }
+}
+
+/** Reads a response body, reporting the bytes received so far. */
+async function readWithProgress(response: Response, onBytes?: (bytes: number) => void): Promise<string> {
+  if (!response.body || !onBytes) return response.text()
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  let bytes = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    bytes += value.byteLength
+    text += decoder.decode(value, { stream: true })
+    onBytes(bytes)
+  }
+  return text + decoder.decode()
+}
+
+async function fetchList(onBytes?: (bytes: number) => void): Promise<{ entries: CatalogueEntry[]; savedAt: string }> {
+  const url = apiUrl('api/catalogue')
+  let response: Response
+  try {
+    response = await fetch(url, { headers: { Accept: 'application/json' } })
+  } catch {
+    throw new SourceError('Katalog není dostupný. Jsi online?')
+  }
+  const text = await readWithProgress(response, onBytes)
+  let body: (SourceResponse<CatalogueEntry[]> & { error?: string }) | null = null
+  try { body = JSON.parse(text) } catch { /* handled below */ }
+  if (!body) throw new SourceError('Katalogové API na této adrese neběží.')
+  if (!response.ok || !Array.isArray(body.data)) throw new SourceError(body.error || `Katalog vrátil chybu ${response.status}.`)
+  const savedAt = new Date().toISOString()
+  try {
+    if (typeof caches !== 'undefined') {
+      await (await caches.open(LIST_CACHE)).put(url, new Response(text, { headers: { 'Content-Type': 'application/json', [LIST_SAVED]: savedAt } }))
+    }
+  } catch {
+    // A full or blocked cache only means the next visit downloads the list again.
+  }
+  return { entries: body.data, savedAt }
+}
+
+/**
+ * The FEL course list: a saved copy younger than a day, else the network (saved for next time),
+ * else an older saved copy marked offline. Throws only when there is neither. One request per
+ * page load; `fresh` (Zkusit znovu) asks the network again.
+ */
+export function loadCatalogueList(onBytes?: (bytes: number) => void, fresh = false): Promise<CatalogueList> {
+  if (listRequest && !fresh) return listRequest
+  const request = (async () => {
+    const saved = await savedList()
+    if (saved && !fresh && Date.now() - Date.parse(saved.savedAt) < SYNC_MAX_AGE_MS) return { ...saved, offline: false }
+    try {
+      return { ...(await fetchList(onBytes)), offline: false }
+    } catch (error) {
+      if (saved) return { ...saved, offline: true }
+      throw error
+    }
+  })()
+  listRequest = request
+  request.catch(() => { if (listRequest === request) listRequest = null })
+  return request
 }

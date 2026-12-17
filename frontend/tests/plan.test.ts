@@ -4,9 +4,9 @@ import { initialState } from '../src/lib/catalogue.ts'
 import { repeatingCodes, type Enrollment, type StudyState } from '../src/lib/model.ts'
 import { semesterLoad } from '../src/lib/insights.ts'
 import {
-  completedLine, courseFlags, defaultPoolFilter, DROP_KEYS, dropMove, filterPool, groupNote, groupShortfall, groupStatuses,
-  groupValue, joinCs, matchesQuery, moreLabel, newCatalogueHits, placementKey, planBanner, POOL_KEY, poolCounts, poolCourses,
-  poolFlags, roomSemester, roomLabel, searchStudy, semesterCourses, stepTarget, targetWords, weekNotes, weekParts, weekScale,
+  completedLine, courseFlags, DROP_KEYS, dropMove, groupNote, groupShortfall, groupStatuses, groupValue, joinCs, moreLabel,
+  placeCourse, placementKey, planBanner, POOL_KEY, poolCourses, poolFlags, poolSize, roomSemester, roomLabel, semesterCourses,
+  stepTarget, targetWords, weekNotes, weekParts, weekScale,
 } from '../src/lib/plan.ts'
 
 function enrollment(code: string, semester: string, grade: string, credits: number, completion = 'Z,ZK', assessment = 'Z'): Enrollment {
@@ -28,24 +28,32 @@ function study(): StudyState {
   return s
 }
 
-test('Pool: not passed and not placed, repeats first, then by role', () => {
+test('Pool: compulsory courses and repeats to plan, then the starred Vybrané', () => {
   const s = study()
   s.plans[0].placements.B0B01STP = null // back in the pool
-  const repeating = repeatingCodes(s)
-  const pool = poolCourses(s, repeating)
-  const codes = pool.map(c => c.code)
-  assert.equal(codes[0], 'B0B01STP', 'the course to repeat comes first')
-  assert.ok(!codes.includes('B0B01LAGA'), 'passed courses are not in the pool')
-  assert.ok(!codes.includes('B4B36ZUI') && !codes.includes('BAB31GEN'), 'placed courses are not in the pool')
-  const roles = pool.slice(1).map(c => c.role)
-  assert.deepEqual(roles, [...roles].sort((a, b) => ['P', 'PV', 'V'].indexOf(a) - ['P', 'PV', 'V'].indexOf(b)))
-  const counts = poolCounts(pool, repeating)
-  assert.equal(counts.repeat, 1)
-  assert.equal(counts.all, pool.length)
-  assert.equal(counts.PV, filterPool(pool, 'PV', repeating).length)
-  assert.ok(filterPool(pool, 'PV', repeating).every(c => c.role === 'PV'))
-  assert.equal(defaultPoolFilter(pool, repeating), 'PV')
-  assert.equal(defaultPoolFilter(pool.filter(c => c.role !== 'PV'), repeating), 'all')
+  s.courses = s.courses.map(c => (c.code === 'B3B33KUI' || c.code === 'B4B36ZUI' ? { ...c, starred: true } : c))
+  const pool = poolCourses(s, repeatingCodes(s))
+  const must = pool.must.map(c => c.code)
+  assert.equal(must[0], 'B0B01STP', 'the course to repeat comes first')
+  assert.ok(pool.must.every(c => c.role === 'P'), 'only compulsory courses here')
+  assert.ok(!must.includes('B0B01LAGA'), 'passed courses are not in the pool')
+  assert.ok(!must.includes('BAB31GEN') && !must.includes('BBAP20'), 'placed courses are not in the pool')
+  assert.deepEqual(pool.starred.map(c => c.code), ['B3B33KUI'], 'ZUI is starred but placed; other PV courses are not starred')
+  assert.equal(poolSize(pool), pool.must.length + 1)
+})
+
+test('Putting a course back into the pool keeps it visible', () => {
+  const s = study()
+  const kept = placeCourse(s, 'B4B36ZUI', null)
+  assert.equal(kept.plans[0].placements.B4B36ZUI, null)
+  assert.equal(kept.courses.find(c => c.code === 'B4B36ZUI')!.starred, true, 'an elective goes to Vybrané')
+  assert.deepEqual(poolCourses(kept).starred.map(c => c.code), ['B4B36ZUI'])
+  const back = placeCourse(s, 'B3B02FY2', null)
+  assert.equal(back.courses.find(c => c.code === 'B3B02FY2')!.starred, undefined, 'a compulsory course needs no star')
+  assert.ok(poolCourses(back).must.some(c => c.code === 'B3B02FY2'))
+  const moved = placeCourse(s, 'B3B33ROB', 'B271')
+  assert.equal(moved.plans[0].placements.B3B33ROB, 'B271')
+  assert.equal(moved.courses, s.courses, 'a move into a semester leaves the courses alone')
 })
 
 test('Semester cards put repeats first', () => {
@@ -53,19 +61,6 @@ test('Semester cards put repeats first', () => {
   s.plans[0].placements.B3B33ROB = 'B271'
   assert.deepEqual(semesterCourses(s, 'B271').map(c => c.code), ['B3B02FY2', 'B3B33ROB'])
   assert.deepEqual(semesterCourses(s, 'B262').map(c => c.code), ['B0B01STP', 'B4B36ZUI'])
-})
-
-test('Search matches code or name without diacritics and ranks unplaced courses first', () => {
-  const s = study()
-  const rob = s.courses.find(c => c.code === 'B3B33ROB')!
-  assert.ok(matchesQuery(rob, 'robot'))
-  assert.ok(matchesQuery(rob, 'b3b33'))
-  assert.ok(matchesQuery(s.courses.find(c => c.code === 'B4B01NUM')!, 'numericke'))
-  assert.ok(!matchesQuery(rob, '  '))
-  const fy = searchStudy(s, 'fyzika').map(c => c.code)
-  assert.deepEqual(fy, ['BAB02BFY', 'B3B02FY1A', 'B3B02FY2'], 'Biofyzika and Fyzika 1 are unplaced, Fyzika 2 is placed')
-  assert.equal(searchStudy(s, 'algebra')[0].code, 'B0B01LAGA', 'passed courses are found too')
-  assert.deepEqual(newCatalogueHits(s, [{ code: 'B3B33ROB' }, { code: 'B0B99NEW' }]), [{ code: 'B0B99NEW' }])
 })
 
 test('Groups after the plan: done, met by the plan, or short with a note', () => {
