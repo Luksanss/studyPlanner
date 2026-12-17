@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, Info } from 'lucide-react'
 import type { ImportPreview } from '../lib/imports'
 import type { StudyState } from '../lib/model'
-import { plural } from '../lib/insights'
-import { currentHistory, mergeWithResults, type ImportMode } from '../lib/settings'
+import { mergeWithResults, type ImportMode } from '../lib/settings'
 import Modal from './Modal'
 import { KOS_STEPS, PreviewBody, PreviewSource, PrivacyNote, UploadArea, useImportReader } from './ImportSteps'
 import '../styles/settings.css'
@@ -23,7 +22,6 @@ export default function ImportDialog({ state, mode: initialMode = 'pdf', onClose
   const reader = useImportReader(mode)
   const { preview } = reader
   const title = mode === 'pdf' ? 'Nahrát nový výpis z KOSu' : 'Obnovit ze zálohy'
-  const now = currentHistory(state)
 
   function apply() {
     if (!preview) return
@@ -39,9 +37,11 @@ export default function ImportDialog({ state, mode: initialMode = 'pdf', onClose
     setMode(mode === 'pdf' ? 'backup' : 'pdf')
   }
 
-  return <Modal label={title} onClose={onClose} wide>
+  // A new transcript is checked in a compact dialog (States "Import z KOSu"); the rest as in onboarding.
+  const compact = preview?.kind === 'results'
+  return <Modal label={title} onClose={onClose} wide={!compact}>
     <div className="dialog-body import-dialog">
-      <h2>{preview ? 'Tohle jsem načetl. Sedí to?' : title}</h2>
+      <h2>{compact ? 'Nový výpis z KOSu' : preview ? 'Tohle jsem načetl. Sedí to?' : title}</h2>
 
       {!preview && <>
         <p>{mode === 'pdf' ? KOS_STEPS : 'Vyber JSON zálohu, kterou sis stáhl v Nastavení.'}</p>
@@ -53,11 +53,8 @@ export default function ImportDialog({ state, mode: initialMode = 'pdf', onClose
       </>}
 
       {preview && <>
-        <p><PreviewSource preview={preview} fileName={reader.fileName} /></p>
-        <PreviewBody preview={preview} state={state} />
-        {preview.kind === 'results' && <span className="hint">
-          Teď tu máš {now.credits} kr. a {now.enrollments} {plural(now.enrollments, 'zápis', 'zápisy', 'zápisů')}. Po potvrzení platí nový výpis.
-        </span>}
+        {!compact && <p><PreviewSource preview={preview} fileName={reader.fileName} /></p>}
+        <PreviewBody preview={preview} state={state} compact={compact} />
         {preview.kind === 'backup' && <ReplaceWarning />}
         {preview.kind === 'legacy' && <>
           <span className="hint">Předměty a jejich zařazení přidám do aktivní varianty plánu. Výsledky studia zůstanou.</span>
@@ -73,7 +70,7 @@ export default function ImportDialog({ state, mode: initialMode = 'pdf', onClose
         <button type="button" className="link-btn start" onClick={reader.reset}>Nahrát jiný soubor</button>
         <button type="button" className="btn" onClick={onClose}>Zrušit</button>
         <button type="button" className="btn primary" onClick={apply}>
-          {preview.kind === 'backup' ? 'Obnovit zálohu' : preview.kind === 'legacy' ? 'Přidat do plánu' : 'Nahrát výpis'}
+          {preview.kind === 'backup' ? 'Obnovit zálohu' : preview.kind === 'legacy' ? 'Přidat do plánu' : 'Nahrát'}
         </button>
       </> : <>
         <button type="button" className="link-btn start" onClick={switchMode} disabled={reader.busy}>

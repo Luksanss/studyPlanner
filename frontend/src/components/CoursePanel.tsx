@@ -5,14 +5,14 @@ import { checkRequisites, seasonMismatch } from '../lib/insights'
 import { kosLink, lookupCourse } from '../lib/sources'
 import {
   applyHours, applyManual, attemptState, attemptTooltip, blankCourse, CODE_PATTERN, COMPLETION_OPTIONS,
-  completionText, courseDeadlines, courseHistory, courseLinks, courseMeta, groupOptions, historyLine, historyTitle,
+  completionText, courseDeadlines, courseHistory, courseLinks, courseMeta, formatHours, groupOptions, historyLine, historyTitle,
   hoursByHand, hoursDraft, hoursProblem, hoursUserOwned, isOffCatalogue, lastOfferedText, manualDraft, manualProblem, manualRange,
   offlineCourse, parseSelfStudy, placementOptions, recommendedText, requisiteSummary, requisiteText, SEASON_OPTIONS,
   selfStudyInput, whereIs, type HoursDraft, type ManualDraft,
 } from '../lib/course'
 import type { Feeds } from './useFeeds'
 import Modal from './Modal'
-import { RoleChip, ROLE_NAMES, shortDay, Src } from './ui'
+import { RoleChip, ROLE_NAMES, shortDay, Src, teachingHours } from './ui'
 import '../styles/course.css'
 
 /** The course detail side panel (Course.dc.html), or the add-course flow when `code` is null. */
@@ -88,8 +88,8 @@ function CourseDetail({ state: s, course: c, feeds, onClose, onSave, onMove, onR
         <span className="code mono">{c.code}</span>
         {off && <span className="tag">mimo katalog FEL</span>}
         {passed && <span className="tag ok">splněno</span>}
-        {attempt && <span className={`tag ${c.role === 'V' ? '' : attempt === 'none' ? 'bad' : 'warn'}`} title={attemptTooltip(c.role, attempt)}>
-          {attempt === 'last' ? 'poslední pokus' : 'bez dalšího zápisu'}
+        {attempt && <span className={`tag attempt ${c.role === 'V' ? '' : attempt === 'none' ? 'bad' : 'warn'}`} title={attemptTooltip(c.role, attempt)}>
+          <AlertTriangle size={12} aria-hidden="true" />{attempt === 'last' ? 'poslední pokus' : 'bez dalšího zápisu'}
         </span>}
         <span className="actions">
           <ActionsMenu items={menuItems} />
@@ -128,17 +128,21 @@ function CourseDetail({ state: s, course: c, feeds, onClose, onSave, onMove, onR
           <PlacementRow state={s} course={c} passed={passed} onMove={onMove} />
           <SelfStudyRow course={c} onSave={onSave} />
           <CatalogueRows state={s} course={c} off={off} onEdit={() => setEditing(true)} onSave={onSave} />
-          <NoteRow course={c} onSave={onSave} />
-          {history.length > 0 && <section className="panel-section" aria-labelledby="course-history">
-            <div className="panel-section-head"><h2 id="course-history">{historyTitle(history)}</h2><Src>KOS</Src></div>
-            {history.map(e => {
+          {history.length > 0 && <div className="history-rows" role="group" aria-label={historyTitle(history)}>
+            {history.map((e, i) => {
               const line = historyLine(e)
-              return <div className="history-line" key={e.id}>
-                <span>{line.semester}</span>
-                <span className={line.tone === 'ok' ? 'ok-text' : line.tone === 'bad' ? 'bad-text' : 'muted'}>{line.result}</span>
+              const pending = line.result === 'probíhá' || line.result === 'zapsáno'
+              return <div className="prop history-prop" key={e.id}>
+                <span className="label">{i === 0 ? historyTitle(history) : ''}</span>
+                <div className="value">
+                  {pending
+                    ? <><span>{line.semester}</span><span className={`history-pending ${line.result === 'probíhá' ? 'live' : ''}`}>{line.result}</span></>
+                    : <span>{line.semester} · <strong className={`history-result ${line.tone === 'ok' ? 'ok-text' : line.tone === 'bad' ? 'bad-text' : 'muted'}`}>{line.result}</strong></span>}
+                </div>
               </div>
             })}
-          </section>}
+          </div>}
+          <NoteRow course={c} onSave={onSave} />
           <Deadlines feeds={feeds} code={c.code} />
           <LinkRow course={c} />
         </div>}
@@ -301,7 +305,7 @@ function CatalogueRows({ state, course, off, onEdit, onSave }: {
   const checks = checkRequisites(state, course)
   const summary = requisiteSummary(checks)
   return <>
-    <div className={`prop ${userHours ? 'top wrap' : ''}`}>
+    <div className="prop">
       <span className="label">Zakončení a rozsah</span>
       <div className="value">
         {completion || range
@@ -310,8 +314,11 @@ function CatalogueRows({ state, course, off, onEdit, onSave }: {
         {incomplete && onEdit && <button type="button" className="link-btn" onClick={onEdit}>Doplnit</button>}
         {mark}
       </div>
-      {userHours && onSave && <HoursLine course={course} onSave={onSave} />}
     </div>
+    {userHours && onSave && <div className="prop top wrap">
+      <span className="label with-btn">Výuka</span>
+      <HoursLine course={course} lessonMinutes={state.settings.lessonMinutes} onSave={onSave} />
+    </div>}
     {recommendedText(course) && <div className="prop">
       <span className="label">Doporučený sem.</span>
       <div className="value"><span>{recommendedText(course)}</span>{mark}</div>
@@ -347,7 +354,7 @@ const EMPTY_HOURS: HoursDraft = { lectures: '', practices: '', labs: '' }
  * Teaching hours for a catalogue course whose KOS extent has none: "Doplnit hodiny", or the
  * hours entered by hand (no KOS mark) with "Upravit". Opens a small inline editor.
  */
-function HoursLine({ course, onSave }: { course: Course; onSave: (course: Course) => boolean }) {
+function HoursLine({ course, lessonMinutes, onSave }: { course: Course; lessonMinutes: number; onSave: (course: Course) => boolean }) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const [draft, setDraft] = useState<HoursDraft>(EMPTY_HOURS)
@@ -369,15 +376,16 @@ function HoursLine({ course, onSave }: { course: Course; onSave: (course: Course
   }
 
   if (!open) {
-    const range = manualRange(course)
-    return <span className="prop-note hours-line">
-      {byHand && <>ručně <span className="range">{range === '0' ? '0 h' : range}</span><span aria-hidden="true"> · </span></>}
-      <button ref={link} type="button" className="link-btn" onClick={() => {
+    return <div className="value">
+      {byHand
+        ? <><span className="strong-500">{formatHours(teachingHours(course, lessonMinutes))} h týdně</span><span className="hours-by-hand">ručně</span></>
+        : <span className="muted">KOS uvádí <span className="range">{course.range || '—'}</span></span>}
+      <button ref={link} type="button" className="btn" onClick={() => {
         setDraft(byHand ? hoursDraft(course) : EMPTY_HOURS)
         setProblem('')
         setOpen(true)
       }}>{byHand ? 'Upravit' : 'Doplnit hodiny'}</button>
-    </span>
+    </div>
   }
 
   function save() {

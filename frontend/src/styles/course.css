@@ -90,3 +90,19 @@
 .course-preview .hint { margin: 0; }
 .preview-title { font-size: 20px; font-weight: 600; line-height: 1.25; }
 .preview-rows { margin-top: 6px; }
+
+/* Attempt tags (States "Štítek · poslední pokus / bez dalšího zápisu") */
+.course-head .tag.attempt { height: 22px; padding: 0 8px; gap: 4px; font-size: 12px; }
+
+/* Teaching hours KOS does not give: their own "Výuka" row (States "Rozsah KOS neuvádí") */
+.course-body .prop > .label.with-btn { padding-top: 7px; }
+.course-body .strong-500 { font-weight: 500; }
+.hours-by-hand { font-size: 12px; color: var(--muted); }
+
+/* History as property rows, before the note (Course.dc.html, States "Historie · předzapsaný") */
+.history-rows { border-top: 1px solid var(--divider); }
+.history-rows + .prop, .history-rows .prop + .prop { border-top: 1px solid var(--divider); }
+.history-result { font-weight: 600; }
+.history-pending { font-size: 13px; font-weight: 500; color: var(--blue); }
+.history-pending.live { display: inline-flex; align-items: center; gap: 5px; }
+.history-pending.live::before { content: ''; width: 6px; height: 6px; border-radius: 3px; background: var(--blue); }

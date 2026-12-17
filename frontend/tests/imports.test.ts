@@ -120,11 +120,11 @@ test('A restored backup gets the same one-time migrations as stored data', () =>
 
 test('Moving a course away from any semester KOS has it enrolled in warns, a failed enrollment does not', () => {
   const s = mergeImport(initialState(), transcript())
-  assert.match(moveWarnings(s, 'B0B01STP', 'B271').join(' '), /zapsaný v KOSu v létě 2026\/27/, 'pre-enrolled summer course')
-  assert.match(moveWarnings(s, 'BAB31GEN', null).join(' '), /zapsaný v KOSu v zimě 2026\/27/, 'back to the pool')
-  assert.doesNotMatch(moveWarnings(s, 'B0B01STP', 'B262').join(' '), /zapsaný v KOSu/, 'staying where KOS has it')
+  assert.match(moveWarnings(s, 'B0B01STP', 'B271').join(' '), /v KOSu zapsaný na Léto 2026\/27/, 'pre-enrolled summer course')
+  assert.match(moveWarnings(s, 'BAB31GEN', null).join(' '), /v KOSu zapsaný na Zimu 2026\/27/, 'back to the pool')
+  assert.doesNotMatch(moveWarnings(s, 'B0B01STP', 'B262').join(' '), /v KOSu zapsaný/, 'staying where KOS has it')
   s.enrollments = s.enrollments.map(e => e.code === 'BAB31GEN' ? { ...e, grade: 'F', assessment: 'Z' } : e)
-  assert.doesNotMatch(moveWarnings(s, 'BAB31GEN', 'B262').join(' '), /zapsaný v KOSu/, 'a failed course is moved to be repeated')
+  assert.doesNotMatch(moveWarnings(s, 'BAB31GEN', 'B262').join(' '), /v KOSu zapsaný/, 'a failed course is moved to be repeated')
 })
 
 test('A transcript does not overwrite the catalogue name and credits of a synced course', () => {

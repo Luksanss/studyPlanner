@@ -404,11 +404,22 @@ dialog.dialog.wide { width: min(760px, calc(100vw - 32px)); }
 .preview-stats dt { font-size: 12px; color: var(--muted); }
 .preview-stats dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
+/* The import dialog's compact preview of a new transcript (States "Import z KOSu") */
+.import-preview.compact { display: flex; flex-direction: column; gap: 12px; }
+.preview-summary { margin: -4px 0 0; font-size: 13px; color: var(--muted); }
+.import-preview.compact table.t td, .import-preview.compact table.t th { padding: 8px 12px; }
+.import-preview.compact table.t th[scope='row'] { font-weight: 500; background: none; color: var(--text); font-size: 13px; }
+.dialog-body .plan-effect { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 14px; line-height: 1.45; color: var(--text); }
+.dialog-body .plan-effect svg { flex: none; margin-top: 2px; color: var(--muted); }
+
 /* ---- Toast ---- */
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); padding: 10px 12px 10px 16px; border-radius: 6px; background: var(--text); color: #fff; font-size: 13px; box-shadow: 0 12px 32px rgba(23, 24, 26, 0.2); }
 .toast button { border: 0; background: rgba(255, 255, 255, 0.12); color: #fff; border-radius: 4px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; font-size: 12.5px; font-weight: 500; }
-.error-bar { display: flex; gap: 12px; align-items: center; padding: 10px 32px; background: var(--red-soft); color: var(--red); font-size: 13px; border-bottom: 1px solid #E4B4B0; }
-.error-bar > span { flex: 1; }
+/* States "Dvě karty · konflikt úprav": a box under the header, the width of the page. */
+.error-bar { display: flex; gap: 10px; align-items: flex-start; width: calc(100% - 64px); max-width: 1216px; margin: 16px auto 0; padding: 10px 14px; border: 1px solid #EBC3BF; border-radius: 6px; background: var(--red-soft); color: var(--text); font-size: 13px; line-height: 1.45; }
+.error-bar > svg { flex: none; margin-top: 2px; color: var(--red); }
+.error-bar > span { flex: 1 1 auto; min-width: 0; }
+.error-bar .icon-btn { width: 20px; height: 20px; color: var(--muted); }
 
 /* ---- Advisor ---- */
 .advisor { max-width: 860px; margin: 0 auto; padding: 32px 32px 0; display: flex; flex-direction: column; min-height: calc(100vh - 56px); }
@@ -452,5 +463,5 @@ dialog.dialog.wide { width: min(760px, calc(100vw - 32px)); }
   .summary-credits { font-size: 34px; }
   .settings-grid, .form-grid, .form-grid.three, .preview-stats { grid-template-columns: 1fr 1fr; }
   .advisor { padding: 24px 16px 0; }
-  .error-bar { padding: 10px 16px; }
+  .error-bar { width: calc(100% - 32px); margin-top: 12px; }
 }

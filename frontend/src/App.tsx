@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
-import { Undo2, X } from 'lucide-react'
+import { AlertCircle, Undo2, X } from 'lucide-react'
 import { activePlan, completedCodes, earnedCredits, moveWarnings, plannedCredits, repeatingCodes, validateState, type Course, type Group, type StudyState } from './lib/model'
 import { exportRaw, exportStudy, loadStudy, saveStudy, STORAGE_KEY } from './lib/storage'
 import { initialState } from './lib/catalogue'
@@ -344,7 +344,7 @@ export default function App() {
 
   return <>
     <Header view={view} name={state.settings.name} importedAt={state.official.importedAt} onView={v => { setFocusPool(false); setView(v) }} onImport={() => setDialog({ kind: 'import', mode: 'pdf' })} />
-    {error && <div className="error-bar" role="alert"><span>{error}</span><button type="button" className="icon-btn" aria-label="Zavřít" onClick={() => setError('')}><X size={16} /></button></div>}
+    {error && <div className="error-bar" role="alert"><AlertCircle size={16} aria-hidden="true" /><span>{error}</span><button type="button" className="icon-btn" aria-label="Zavřít" onClick={() => setError('')}><X size={16} /></button></div>}
     <Suspense fallback={<main className="page"><span className="spinner" /></main>}>
       {view === 'overview' && <Overview state={state} feeds={feeds} onAction={issueAction} onCourse={code => setPanel({ kind: 'course', code })} onOpenPlan={() => setView('plan')} onSettings={() => setView('settings')} />}
       {view === 'plan' && <PlanView
@@ -423,9 +423,8 @@ export default function App() {
       <div className="dialog-body">
         <h2>Přesun vyžaduje pozornost</h2>
         {dialog.warnings.map(w => <p key={w}>{w}</p>)}
-        <p className="hint">Plán si můžeš upravit i tak. O zápisu rozhoduje KOS a studijní oddělení.</p>
       </div>
-      <div className="dialog-actions"><button type="button" className="btn" onClick={() => setDialog(null)}>Zrušit přesun</button><button type="button" className="btn primary" onClick={() => applyMove(dialog.code, dialog.target)}>Přesto přesunout</button></div>
+      <div className="dialog-actions"><button type="button" className="btn" onClick={() => setDialog(null)}>Zrušit</button><button type="button" className="btn primary" onClick={() => applyMove(dialog.code, dialog.target)}>Přesto přesunout</button></div>
     </Modal>}
 
     {toast && <div className="toast" role="status"><span>{toast}</span>{undo && <button type="button" onClick={undoLast}><Undo2 size={14} />Zpět</button>}</div>}

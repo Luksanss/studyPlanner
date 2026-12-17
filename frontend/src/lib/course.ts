@@ -192,8 +192,8 @@ export function attemptState(history: Enrollment[]): 'last' | 'none' | null {
 }
 
 export function attemptTooltip(role: Role, state: 'last' | 'none') {
-  const rule = state === 'last' ? 'Druhý zápis je poslední (SZŘ čl. 6 odst. 5).' : 'Předmět sis zapsal už dvakrát, víc zápisů SZŘ nedovoluje (čl. 6 odst. 5).'
-  return role === 'V' ? rule : `${rule} Nesplnění povinného nebo povinně volitelného předmětu ukončí studium.`
+  const rule = state === 'last' ? 'Předmět jde zapsat nejvýš dvakrát.' : 'Předmět jde zapsat nejvýš dvakrát, oba zápisy už máš za sebou.'
+  return role === 'V' ? rule : `${rule} Nesplnění povinného nebo povinně volitelného předmětu ukončí studium (SZŘ čl. 6 odst. 5).`
 }
 
 // ---- Deadlines -------------------------------------------------------------------------

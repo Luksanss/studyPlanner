@@ -5,6 +5,7 @@ import { useId, useState, type DragEvent } from 'react'
 import { Info, Upload } from 'lucide-react'
 import { importPlanEffect, type ImportPreview } from '../lib/imports'
 import { semesterLabel, type StudyState } from '../lib/model'
+import { plural } from '../lib/insights'
 import { readImport } from '../lib/readFile'
 import { fromDate } from '../lib/results'
 import {
@@ -110,8 +111,11 @@ export function PreviewSource({ preview, fileName }: { preview: ImportPreview; f
   return <><span className="mono preview-file">{fileName}</span> · {detail}</>
 }
 
-/** The numbers and the per-semester table of what was read. */
-export function PreviewBody({ preview, state }: { preview: ImportPreview; state?: StudyState }) {
+/**
+ * The numbers and the per-semester table of what was read. `compact` is the import dialog's
+ * form (States "Import z KOSu"): one summary line instead of the four numbers, no table head.
+ */
+export function PreviewBody({ preview, state, compact = false }: { preview: ImportPreview; state?: StudyState; compact?: boolean }) {
   if (preview.kind === 'legacy') {
     const placed = Object.values(preview.placements ?? {}).filter(Boolean).length
     return <div className="import-preview">
@@ -124,43 +128,49 @@ export function PreviewBody({ preview, state }: { preview: ImportPreview; state?
 
   const stats = previewStats(preview)
   const rows = previewSemesters(preview)
-  return <div className="import-preview">
-    <dl className="preview-stats">
+  return <div className={`import-preview ${compact ? 'compact' : ''}`}>
+    {compact
+      ? <p className="preview-summary">{stats.credits} kr. · {stats.enrollments} {plural(stats.enrollments, 'zápis', 'zápisy', 'zápisů')} · vážený průměr {fmt2(stats.weightedAverage)}</p>
+      : <dl className="preview-stats">
       <div><dt>Kredity</dt><dd>{stats.credits}</dd></div>
       <div><dt>Zápisy</dt><dd>{stats.enrollments}</dd></div>
       <div><dt>Vážený průměr</dt><dd>{fmt2(stats.weightedAverage)}</dd></div>
       <div><dt>Průměr</dt><dd>{fmt2(stats.average)}</dd></div>
-    </dl>
+    </dl>}
     {rows.length ? <div className="table-wrap">
       <table className="t preview-semesters">
-        <thead>
+        {!compact && <thead>
           <tr>
             <th scope="col">Semestr</th>
             <th scope="col" className="r">Předměty</th>
             <th scope="col" className="r">Kredity</th>
           </tr>
-        </thead>
+        </thead>}
         <tbody>
           {rows.map(row => <tr key={row.id}>
             <th scope="row">{row.label}</th>
-            <td className="r num">{row.courses}</td>
+            <td className="r num">{compact ? `${row.courses} ${plural(row.courses, 'předmět', 'předměty', 'předmětů')}` : row.courses}</td>
             <td className="r num">{semesterCreditsText(row)}</td>
           </tr>)}
         </tbody>
       </table>
     </div> : <span className="hint">Nejsou tu žádné studijní výsledky.</span>}
     {uncheckedCredits(preview) && <span className="hint">Výpis nemá souhrn kreditů, takže ho nemám s čím porovnat. Zkontroluj součty sám.</span>}
-    {state && <PlanEffectNote state={state} preview={preview} />}
+    {state && <PlanEffectNote state={state} preview={preview} compact={compact} />}
   </div>
 }
 
 /** What the import does to the plan: KOS enrollments go in, existing plans are never overwritten. */
-function PlanEffectNote({ state, preview }: { state: StudyState; preview: ImportPreview }) {
+function PlanEffectNote({ state, preview, compact }: { state: StudyState; preview: ImportPreview; compact: boolean }) {
   const effect = importPlanEffect(state, preview)
   const bySemester = new Map<string, number>()
   for (const sem of Object.values(effect.placements)) bySemester.set(sem, (bySemester.get(sem) ?? 0) + 1)
   const list = [...bySemester.entries()].sort().map(([sem, n]) => `${semesterLabel(sem)}: ${n}`).join(', ')
-  if (effect.kind === 'none') return list ? <span className="hint">Zápisy z KOSu ({list}) už v plánu máš.</span> : null
-  if (effect.kind === 'fill') return <span className="hint">Zápisy z KOSu ({list}) doplním do plánu.</span>
-  return <span className="hint">Zápisy z KOSu ({list}) dám do nové varianty plánu „{effect.name}“ a přepnu na ni. Tvoje dosavadní plány zůstanou beze změny.</span>
+  const text = effect.kind === 'none'
+    ? list ? `Zápisy z KOSu (${list}) už v plánu máš.` : null
+    : effect.kind === 'fill'
+      ? `Zápisy z KOSu (${list}) doplním do plánu.`
+      : `Zápisy z KOSu (${list}) dám do nové varianty plánu „${effect.name}“ a přepnu na ni. Tvoje dosavadní plány zůstanou beze změny.`
+  if (!text) return null
+  return compact ? <p className="plan-effect"><Info size={16} aria-hidden="true" /><span>{text}</span></p> : <span className="hint">{text}</span>
 }
