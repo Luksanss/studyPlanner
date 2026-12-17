@@ -3,7 +3,8 @@
 Rewritten 2026-12-12, when the project moved from ChatGPT to Claude Code and onto the shared
 handoff system. The previous handoff (Czech, written by ChatGPT, last updated 2026-09-07) is
 archived verbatim at `docs/archive/handoffs/2026-09-07-chatgpt.md`. Everything in it that is
-still true and not readable from the code has been carried over below.
+still true and not readable from the code has been carried over below. Updated on 2026-12-17 for
+the Katalog; the version before that is `docs/archive/handoffs/2026-12-17.md`.
 
 **Convention.** The current handoff lives at this path and is rewritten in place. This repo
 commits straight to `main`, so there is no merge step: the handoff is archived **at handover,
@@ -28,7 +29,7 @@ root `.vite/` are leftovers that hold only Vite cache metadata.
 
 ## Working copy state
 
-`main` is pushed to `origin/main`; there are no other local branches. As of 2026-12-16 it carries:
+`main` is pushed to `origin/main`; there are no other local branches. As of 2026-12-17 it carries:
 - **the Claude Design redesign**: every screen rebuilt, see "Code map";
 - **the Poradce** study advisor on the Claude API;
 - **the Bílá kniha catalogue**, the Anketa links, the calendar feeds and the KOSapi client;
@@ -39,6 +40,13 @@ root `.vite/` are leftovers that hold only Vite cache metadata.
 - **tabs follow each other's saves** instead of warning (2026-12-16);
 - **the hosted Poradce can answer through Claude Code on the user's computer** (2026-12-17),
   see Next action 2;
+- **the Katalog** (2026-12-17, the design's third version): every FEL course from Bílá kniha,
+  filtered and ranked for this study, with Vybrané (starred) and a pool that holds only what must
+  be planned, see "Decisions already settled";
+- **the rest of the design's third version** (2026-12-17): the phone boards of Přehled, Plán,
+  Výsledky, Nastavení and Poradce, the drop bar and drag chip as the States board draws them, the
+  compact import dialog for a new transcript, history and "Výuka" rows in the course panel, and the
+  error bar as a box;
 - **a review pass on 2026-12-17**: about 40 bugs fixed across `src/lib/` (imports, move
   warnings, workload, requisites, settings, copy) and `server/` (iCal, feeds, Bílá kniha,
   KOSapi, handlers), each with a test, plus phone layouts for the header, Výsledky and Přehled.
@@ -102,28 +110,37 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   (`adoptFromDisk`). It also runs the daily catalogue refresh, the move warnings, reset, and recovery mode.
 - Screens in `src/components/`:
   - `Overview`, `PlanView` (drag and drop on `@dnd-kit/core`), `ResultsView`, `SettingsView`;
+  - `CatalogView` (the Katalog, desktop table and phone cards with a filter sheet),
+    `CatalogDetail` (its side panel, full screen on phones) and `SemesterMenu` ("Do semestru ▾"
+    and the star button);
   - `CoursePanel`, the side panel, which also handles adding a course;
   - `AdvisorView`;
   - `Onboarding`, plus `ImportDialog` and `ImportSteps`, shared by onboarding and the import
     dialog;
   - `Header`, `Modal` and `ui.tsx` (chips, bars, formatting).
-- Screen-specific CSS lives in `src/styles/*.css`. The design system is `src/index.css`, which
+- Screen-specific CSS lives in `src/styles/*.css` (Přehled's in `overview.css`, the rest of
+  its base rules still in `index.css`). Phone layouts switch at 760 px, in CSS or, where the
+  markup differs, with `usePhone()` from `components/ui.tsx`. The design system is `src/index.css`, which
   `main.tsx` loads before `App` so that component CSS wins.
 - Pure logic in `src/lib/`:
   - `insights.ts`: timeline, progress, issues, credit rules, requisites, `zPrep`;
   - `plan.ts`, `course.ts`, `results.ts`, `settings.ts`: helpers for each screen;
-  - `sources.ts`: Bílá kniha;
+  - `catalog.ts`: the Katalog's rows (FEL list + plan + study), "Pro mě", where a course fits,
+    filters, chips, empty-result suggestions and sorting;
+  - `sources.ts`: Bílá kniha; `loadCatalogueList` keeps the FEL list in Cache Storage
+    (`semester-catalogue-v1`) for a day and falls back to the saved copy offline;
   - `api.ts`: `apiUrl`, which prefixes the build-time `VITE_API_BASE` (empty = same origin);
   - `feeds.ts`: calendars;
   - `advisor.ts`: the advisor context.
 - Server in `server/`:
-  - `handlers.ts` routes `/api/plan`, `/api/course`, `/api/search`, `/api/feed`,
-    `/api/kos/status` and `/api/advisor`;
+  - `handlers.ts` routes `/api/plan`, `/api/course` (with the lecture outline),
+    `/api/search`, `/api/catalogue` (every FEL course, about 790 kB of JSON, 80 kB gzipped),
+    `/api/feed`, `/api/kos/status` and `/api/advisor`;
   - `bilakniha.ts`, `ics.ts`, `feeds.ts`, `kosapi.ts` and `advisor.ts`;
   - `knowledge/rules.ts` holds the rules digest;
   - `cors.ts`: the CORS allow-list and preflight, applied to every route in `handleApi`.
 - Each route also has a thin Vercel function in `api/`, exporting GET/POST and OPTIONS.
-- Tests: `npm test` runs 174 Node tests over `src/lib` and `server/`.
+- Tests: `npm test` runs 188 Node tests over `src/lib` and `server/`.
 
 ## Next action
 
@@ -184,6 +201,10 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
    in Nastavení → Kalendáře, compare what Přehled → Tento semestr (Dnes, Termíny) and the
    course panel show with the real calendars. Adjust `server/ics.ts` if the real feeds differ
    from the synthetic samples.
+
+6. **Check the Katalog with the real data.** In the user's Chrome: which courses Vybrané starts
+   with after the `starred` migration, whether "Hodí se" and "chybí N kr." match what they expect
+   for their plan, and the phone layout on a real phone.
 
 ## Decisions already settled
 
@@ -246,13 +267,42 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   `components/useFeeds.ts` loads them once per page. The overview's Dnes and Termíny cards
   and the course panel show them.
 - **The redesign is the Claude Design artifact `59c560df-24ad-438f-98f5-2b1f826f2473`**
-  (the second version, with Nastavení, Onboarding 1–3 and Stavy; implemented 2026-12-12).
+  (the second version, with Nastavení, Onboarding 1–3 and Stavy, implemented 2026-12-12; the
+  third, with the Katalog and the phone boards, implemented 2026-12-17). The design files are
+  static HTML: to look at them, save them with the artifacts `read_file` tool and serve the folder
+  with any static server (an empty `support.js` is enough).
   - "Nahrát nový výpis (PDF)" is the only way to update results, because no API gives grades.
   - Catalogue facts are read-only with a "KOS" mark. The exception is courses where KOS gives
     no weekly hours (BBPROJ4 "4s"): the user may enter those by hand, which sets
     `hoursSource: 'user'`, and the refresh keeps them.
   - The onboarding no longer promises "plán ti sestavím sám"; the app does not build a plan
     automatically.
+- **The Katalog is its own tab, with "Do semestru ▾"; no dragging from it** (user's choice,
+  2026-12-17). The States board also draws a drag dock for the Katalog, with "Vybrané" in place
+  of "Zásobník"; it is not built. The menu lists all four semesters with "16 → 22 kr." and a
+  warning (season, over 40 credits, over the limit); the current one is disabled ("probíhá").
+- **Vybrané is `starred` on the course in `StudyState`**, so it is in backups. The pool
+  (`poolCourses` in `lib/plan.ts`) shows "Musíš naplánovat" (role P, or a repeat) and the starred
+  unplaced courses; the plan's other compulsory electives live in the Katalog. A course dropped
+  back into the pool is starred (`placeCourse`), and so is a course added by hand ("Přidat
+  předmět"), so neither disappears. The one-time migration `starred` starred only the electives
+  the user had added by hand (role V, not placed, not passed), the user's choice of 2026-12-17;
+  the plan's ~16 compulsory electives start unstarred.
+- **"Hodí se" in the Katalog** (`fitsIn` in `lib/catalog.ts`): only Léto 2026/27 and Zima
+  2027/28 are candidates (the current semester is enrolled already, the last one is for the
+  thesis); the course must be taught in that season, fit under the 40-credit enrolment maximum
+  and, with a limit set, under the weekly limit. "teď nevypsán" is a warning, never a reason not to
+  fit: Bílá kniha only ever lists B261 and B262 as offered, so 2027/28 can never be "offered" yet.
+- **"Můj plán BIO" = the plan's courses plus the study's own; "Bakalářské FEL" adds courses whose
+  code says bachelor's** (`isBachelorCode`: `B`, `BE`, `BD`, `A`, `AE`, `AD`, then an optional
+  character and `B` + digit). Without the plan from `/api/plan`, the plan's V courses show as
+  "mimo plán".
+- **Phones follow the M*.dc.html boards, with a few deliberate departures** (2026-12-17):
+  Nastavení keeps "Připojit"/"Odpojit" next to the calendar fields and hides "Studijní plán"
+  (the BIO 2018 checkbox is desktop-only, as drawn); Poradce keeps "Nový rozhovor" once a
+  conversation exists; the plan's phone layout hides the legend, and with it the "Nastavit" link
+  for the limit (Settings is in the header). The KOS move warning cannot decline course names, so
+  it says "Předmět máš v KOSu zapsaný na Zimu 2026/27" where the design says "Optimalizaci máš…".
 - **The weekly limit is optional** (`settings.weekBudget: number | null`, starts unset).
   `migrate` in `model.ts` turns a stored 60, the ChatGPT default, into "not set" exactly once,
   recorded in `StudyState.migrations`. A 60 the user types later stays.
@@ -405,7 +455,14 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   viewport (2026-12-16), never on a real phone. Ordinary scrolling and tap-to-open are inferred
   from the code path, not seen. iOS Safari's long press is untested.
 - Where no `/api` exists (Sites, `npm run preview`), lookups fail with a message and fall back
-  to the bundled catalogue, and the daily refresh skips silently.
+  to the bundled catalogue, and the daily refresh skips silently. The Katalog then shows only the
+  study's own courses, with "Katalog je teď nedostupný".
+- **The compact import dialog ("Nový výpis z KOSu") has not been seen with a real PDF**: no
+  synthetic KOS PDF exists, so only the code path is known. The onboarding preview is unchanged.
+- **The Katalog has not been seen with the user's real data**, only with a synthetic study in the
+  app's browser pane (desktop and an emulated phone). The FEL list was the real one.
+- Six FEL codes outside the usual pattern (e.g. `FY. ČTVRTKY`) are not in the list; a credit
+  count of 0 on the FEL page can be a real 0 or an empty cell.
 
 ## Safety constraints
 
@@ -450,6 +507,12 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   JavaScript. A screenshot taken while a viewport is emulated cancels a dnd-kit drag (it
   cancels on resize), so take mid-drag screenshots only at the pane's own size. Read state a
   frame or two after a key press: reading it in the same tick shows the previous render.
+  The pane's own key presses did not start a keyboard move (2026-12-17); dispatching `keydown`
+  (`code: 'Space'`, then `ArrowRight` on `document`) from JavaScript on the focused card does.
+- **Looking at the design next to the app**: the canvas at claude.ai needs a sign-in the pane
+  does not have. Save the artboards with the artifacts `read_file` tool (`paths`), add an empty
+  `support.js`, and serve the folder with a temporary `.claude/launch.json` entry
+  (`python3 -I -m http.server`); remove the entry afterwards.
 - **The Pages deploy can find no artifact right after the upload** ("Found 0 artifact(s)",
   2026-12-17); the workflow retries once after 30 s.
 - **Screen recordings dropped into the chat live in a macOS-protected folder**
