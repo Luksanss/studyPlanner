@@ -1,5 +1,17 @@
-import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react'
 import type { Role } from '../lib/model'
+
+/** The app's phone breakpoint (index.css uses the same width). */
+const PHONE = '(max-width: 760px)'
+
+function subscribePhone(notify: () => void) {
+  const query = window.matchMedia(PHONE)
+  query.addEventListener('change', notify)
+  return () => query.removeEventListener('change', notify)
+}
+
+/** True on phone widths, where some screens draw their M*.dc.html board instead of the desktop one. */
+export const usePhone = () => useSyncExternalStore(subscribePhone, () => window.matchMedia(PHONE).matches)
 
 export const ROLE_NAMES: Record<Role, string> = { P: 'Povinný', PV: 'Povinně volitelný', V: 'Volitelný' }
 

@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronUp, Info } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Check, ChevronDown, ChevronRight, ChevronUp, Info } from 'lucide-react'
 import { completedCodes, earnedCredits, groupProgress, plannedCourses, PLAN_URL, type StudyState } from '../lib/model'
-import { CURRENT_SEMESTER, issues, plural, progress, semesterLoad, timeline, zPrep, type Issue, type IssueAction } from '../lib/insights'
+import { CURRENT_SEMESTER, issues, plural, progress, semesterLoad, timeline, zPrep, type Issue, type IssueAction, type TimelineSemester } from '../lib/insights'
 import { timetableSummary, upcomingDeadlines } from '../lib/feeds'
 import type { Feeds, FeedState } from './useFeeds'
-import { Bar, clock, fmt, fmt2, RoleChip, shortDay, Src, Swatch, teachingHours } from './ui'
+import { Bar, clock, fmt, fmt2, RoleChip, shortDay, Src, Swatch, teachingHours, usePhone } from './ui'
+import '../styles/overview.css'
+
 
 export default function Overview({ state: s, feeds, onAction, onCourse, onOpenPlan, onSettings }: {
   state: StudyState
@@ -14,28 +16,29 @@ export default function Overview({ state: s, feeds, onAction, onCourse, onOpenPl
   onOpenPlan: () => void
   onSettings: () => void
 }) {
+  const phone = usePhone()
   const earned = earnedCredits(s)
   const p = progress(s)
   const list = issues(s)
   const risks = list.filter(i => i.kind === 'risk')
   const data = list.filter(i => i.kind === 'data')
   const current = plannedCourses(s, CURRENT_SEMESTER)
-  const enrolledNow = s.enrollments.some(e => e.semester === CURRENT_SEMESTER)
-  const currentName = timeline(s).find(t => t.kind === 'current')?.name ?? ''
+  const semesters = timeline(s)
+  const currentName = semesters.find(t => t.kind === 'current')?.name ?? ''
 
-  return <main className="page">
-    <section className="section" style={{ gap: 16 }}>
+  return <main className="page overview">
+    <section className="section overview-summary">
       <div className="summary-top">
         <div>
-          <span className="summary-programme">Lékařská elektronika a bioinformatika · Bc. · cíl léto 2028</span>
+          <span className="summary-programme">Lékařská elektronika a bioinformatika · Bc.{phone ? '' : ' · cíl léto 2028'}</span>
           <h1 className="summary-credits">{earned}<span>/ {s.settings.targetCredits} kreditů</span></h1>
         </div>
-        <dl className="stats">
+        {!phone && <dl className="stats">
           <div><dt>Vážený průměr</dt><dd>{fmt2(s.official.weightedAverage)}</dd></div>
           <div><dt>Průměr</dt><dd>{fmt2(s.official.average)}</dd></div>
           <div><dt>Splněné předměty</dt><dd>{completedCodes(s).size}</dd></div>
           <div><dt>Zbývá</dt><dd>{Math.max(0, s.settings.targetCredits - earned)} kr.</dd></div>
-        </dl>
+        </dl>}
       </div>
       <Bar unit="kr." segments={[
         { value: p.earned, className: 'seg-done' },
@@ -43,75 +46,105 @@ export default function Overview({ state: s, feeds, onAction, onCourse, onOpenPl
         { value: p.planned, className: 'seg-plan' },
         { value: p.missing, className: 'seg-missing' },
       ]} />
-      <div className="legend">
-        <span><Swatch className="seg-done" />Splněno <strong>{p.earned}</strong></span>
-        <span><Swatch className="seg-now" />Probíhá <strong>{p.inProgress}</strong></span>
-        <span><Swatch className="seg-plan" />V plánu <strong>{p.planned}</strong></span>
-        {p.missing > 0 && <span><Swatch className="seg-missing" />Chybí <strong className="warn-text">{p.missing}</strong></span>}
-      </div>
+      {phone
+        // Phone: bare numbers next to the swatches; the labels stay for screen readers.
+        ? <div className="legend bare">
+          <span><Swatch className="seg-done" /><span className="sr-only">Splněno </span>{p.earned}</span>
+          <span><Swatch className="seg-now" /><span className="sr-only">Probíhá </span>{p.inProgress}</span>
+          <span><Swatch className="seg-plan" /><span className="sr-only">V plánu </span>{p.planned}</span>
+          {p.missing > 0 && <span className="warn-text"><Swatch className="seg-missing" />chybí {p.missing}</span>}
+          {s.official.weightedAverage !== null && <span className="legend-average" title="Vážený průměr">průměr {fmt2(s.official.weightedAverage)}</span>}
+        </div>
+        : <div className="legend">
+          <span><Swatch className="seg-done" />Splněno <strong>{p.earned}</strong></span>
+          <span><Swatch className="seg-now" />Probíhá <strong>{p.inProgress}</strong></span>
+          <span><Swatch className="seg-plan" />V plánu <strong>{p.planned}</strong></span>
+          {p.missing > 0 && <span><Swatch className="seg-missing" />Chybí <strong className="warn-text">{p.missing}</strong></span>}
+        </div>}
     </section>
 
     <section className="section">
-      <h2 className="h2">Co řešit<span className="count">{list.length}</span></h2>
-      <div className="issues">
-        {!list.length && <div className="empty-ok"><Check size={16} />Plán pokrývá všechny podmínky a nic nechybí.</div>}
-        {!!risks.length && <IssueGroup title="Ohrožuje dokončení" kind="risk" items={risks} onAction={onAction} />}
-        {!!data.length && <IssueGroup title="Chybějící údaje" kind="data" items={data} onAction={onAction} />}
-      </div>
+      <h2 className="h2">Co řešit{!phone && <span className="count">{list.length}</span>}</h2>
+      {!list.length
+        ? <div className="issues"><div className="empty-ok"><Check size={16} />Plán pokrývá všechny podmínky a nic nechybí.</div></div>
+        : phone
+          ? <IssueRows risks={risks} data={data} onAction={onAction} />
+          : <div className="issues">
+            {!!risks.length && <IssueGroup title="Ohrožuje dokončení" kind="risk" items={risks} onAction={onAction} />}
+            {!!data.length && <IssueGroup title="Chybějící údaje" kind="data" items={data} onAction={onAction} />}
+          </div>}
     </section>
 
     <section className="section">
-      <div className="section-head">
-        <h2 className="h2">Tento semestr</h2>
-        <span className="live-dot">{currentName} probíhá</span>
-      </div>
+      {phone
+        ? <h2 className="h2">Tento semestr<span className="now-name">{currentName}</span></h2>
+        : <div className="section-head">
+          <h2 className="h2">Tento semestr</h2>
+          <span className="live-dot">{currentName} probíhá</span>
+        </div>}
       <div className="grid-3">
-        <CurrentCourses state={s} courses={current} enrolled={enrolledNow} onCourse={onCourse} onSettings={onSettings} />
+        <CurrentCourses state={s} courses={current} phone={phone} onCourse={onCourse} onSettings={onSettings} />
         {feeds.urls.timetable || feeds.urls.deadlines ? <>
           {feeds.urls.timetable && <TodayCard state={feeds.timetable} onFix={onSettings} onCourse={onCourse} known={new Set(s.courses.map(c => c.code))} />}
           {feeds.urls.deadlines && <DeadlinesCard state={feeds.deadlines} onFix={onSettings} onCourse={onCourse} known={new Set(s.courses.map(c => c.code))} names={new Map(s.courses.map(c => [c.code, c.name]))} />}
         </> : <div className="connect now-connect">
           <Info size={16} />
-          <div>Připoj rozvrh z HUB a termíny z Moodlu, ukážu ti tu dnešní výuku a blížící se odevzdávky.</div>
+          <div>Připoj rozvrh z HUB a termíny z Moodlu.</div>
           <button type="button" className="link-btn" onClick={onSettings}>Připojit</button>
         </div>}
       </div>
     </section>
 
     <section className="section">
-      <div className="section-head">
-        <h2 className="h2">Semestry</h2>
-        <button type="button" className="link-btn" onClick={onOpenPlan}>Otevřít plán <ArrowRight size={14} /></button>
-      </div>
-      <div className="timeline">
-        {timeline(s).map(t => {
-          const total = t.kind === 'past' ? t.enrolled : t.planned
-          return <button type="button" key={t.id} className={`sem-card ${t.kind === 'current' ? 'current' : ''}`} onClick={onOpenPlan}>
-            <span className="sem-no">{t.number}. sem.</span>
-            <span className="sem-name">{t.name}</span>
-            <span className="sem-credits">{t.kind === 'past' ? t.earned : t.kind === 'current' && t.enrolled ? t.enrolled : t.planned}<span>{t.kind === 'past' ? `/ ${t.enrolled} kr.` : t.kind === 'current' && t.enrolled ? 'kr. zapsáno' : 'kr. v plánu'}</span></span>
-            <Bar variant="hair" unit="kr." segments={t.kind === 'past'
-              ? [{ value: t.earned, className: 'seg-done' }, { value: t.enrolled - t.earned, className: t.toRepeat ? 'seg-missing' : 'seg-empty', label: t.toRepeat ? `Nesplněno: ${t.enrolled - t.earned} kr.` : undefined }]
-              : [{ value: total, className: t.kind === 'current' ? 'seg-now' : 'seg-plan', label: t.kind === 'current' && t.enrolled ? `Zapsáno: ${total} kr.` : undefined }]} max={Math.max(total, 30)} />
-            <span className={`sem-note ${t.toRepeat ? 'warn-text' : t.kind === 'current' ? 'blue-text' : ''}`}>{semesterNote(t)}</span>
-          </button>
-        })}
-      </div>
+      {phone
+        ? <h2 className="h2">Semestry</h2>
+        : <div className="section-head">
+          <h2 className="h2">Semestry</h2>
+          <button type="button" className="link-btn" onClick={onOpenPlan}>Otevřít plán <ArrowRight size={14} /></button>
+        </div>}
+      {phone
+        ? <div className="sem-strip">
+          {semesters.map(t => <button type="button" key={t.id} className={`sem-mini ${t.kind === 'current' ? 'current' : ''}`} onClick={onOpenPlan}>
+            <span className="sem-name">{t.name.replace(/ 20(\d\d\/)/, ' $1')}</span>
+            <span className="sem-credits">{t.kind === 'past'
+              ? <><strong>{t.earned}</strong><span> / {t.enrolled}</span></>
+              : t.kind === 'current' && t.enrolled
+                ? <><strong>{t.enrolled}</strong><span> zapsáno</span></>
+                : <><strong>{t.planned}</strong><span> v plánu</span></>}</span>
+            <span className={`sem-note ${noteTone(t)}`}>{semesterNote(t, true) || ' '}</span>
+          </button>)}
+        </div>
+        : <div className="timeline">
+          {semesters.map(t => {
+            const total = t.kind === 'past' ? t.enrolled : t.planned
+            return <button type="button" key={t.id} className={`sem-card ${t.kind === 'current' ? 'current' : ''}`} onClick={onOpenPlan}>
+              <span className="sem-no">{t.number}. sem.</span>
+              <span className="sem-name">{t.name}</span>
+              <span className="sem-credits">{t.kind === 'past' ? t.earned : t.kind === 'current' && t.enrolled ? t.enrolled : t.planned}<span>{t.kind === 'past' ? `/ ${t.enrolled} kr.` : t.kind === 'current' && t.enrolled ? 'kr. zapsáno' : 'kr. v plánu'}</span></span>
+              <Bar variant="hair" unit="kr." segments={t.kind === 'past'
+                ? [{ value: t.earned, className: 'seg-done' }, { value: t.enrolled - t.earned, className: t.toRepeat ? 'seg-missing' : 'seg-empty', label: t.toRepeat ? `Nesplněno: ${t.enrolled - t.earned} kr.` : undefined }]
+                : [{ value: total, className: t.kind === 'current' ? 'seg-now' : 'seg-plan', label: t.kind === 'current' && t.enrolled ? `Zapsáno: ${total} kr.` : undefined }]} max={Math.max(total, 30)} />
+              <span className={`sem-note ${noteTone(t)}`}>{semesterNote(t)}</span>
+            </button>
+          })}
+        </div>}
     </section>
 
-    <Requirements state={s} />
+    <Requirements state={s} phone={phone} />
   </main>
+}
 
-  function semesterNote(t: ReturnType<typeof timeline>[number]) {
-    if (t.kind === 'current') return 'probíhá'
-    if (t.kind === 'future') return t.id === 'B272' ? 'bakalářka a státnice' : 'v plánu'
-    if (t.toRepeat) return `${t.toRepeat} k opakování`
-    if (t.passedLater) return `${t.passedLater} ${plural(t.passedLater, 'splněn', 'splněny', 'splněno')} později`
-    if (t.noResultCredits) return `${t.noResultCredits} kr. bez výsledku`
-    // A 0-credit course (English) without a result has no credits to show, but is not "vše splněno".
-    if (t.noResultCount) return `${t.noResultCount} ${plural(t.noResultCount, 'předmět', 'předměty', 'předmětů')} bez výsledku`
-    return 'vše splněno'
-  }
+const noteTone = (t: TimelineSemester) => (t.toRepeat ? 'warn-text' : t.kind === 'current' ? 'blue-text' : '')
+
+/** The line under a semester's credits; `short` is the phone strip, where "v plánu" is already in the credits line. */
+function semesterNote(t: TimelineSemester, short = false) {
+  if (t.kind === 'current') return 'probíhá'
+  if (t.kind === 'future') return t.id === 'B272' ? 'bakalářka a státnice' : short ? '' : 'v plánu'
+  if (t.toRepeat) return `${t.toRepeat} k opakování`
+  if (t.passedLater) return `${t.passedLater} ${plural(t.passedLater, 'splněn', 'splněny', 'splněno')} později`
+  // Counted in courses, so a 0-credit course (English) without a result is not "vše splněno".
+  if (t.noResultCount) return short ? `${t.noResultCount} bez výsledku` : `${t.noResultCount} ${plural(t.noResultCount, 'předmět', 'předměty', 'předmětů')} bez výsledku`
+  return 'vše splněno'
 }
 
 /** Issues shown per group before "Zobrazit další"; the list is ordered by what matters most. */
@@ -133,17 +166,68 @@ function IssueGroup({ title, kind, items, onAction }: { title: string; kind: Iss
   </>
 }
 
-function CurrentCourses({ state: s, courses, enrolled, onCourse, onSettings }: {
+/**
+ * The phone's shorter wording (MMain.dc.html), read from the texts `issues()` builds. Anything
+ * not recognised keeps its full title and detail.
+ */
+function shortIssue(issue: Issue): { title: string; detail: string } {
+  const { title, detail, action } = issue
+  // A group: "Odborné povinně volitelné: chybí 1 předmět" / "10 z 14 kr. · 2 ze 3 předmětů".
+  if (action.to === 'catalogue' || action.to === 'pool') {
+    return { title: title.replace('povinně volitelné', 'PV'), detail: detail.split(' · ')[0] }
+  }
+  const self = title.match(/^(Odhad samostudia chybí) (u .+)$/)
+  if (self) return { title: self[1], detail: self[2] }
+  const hours = title.match(/^(.+): KOS neuvádí rozsah výuky$/)
+  if (hours) return { title: `${hours[1]}: bez rozsahu`, detail: 'doplň ručně' }
+  return { title, detail }
+}
+
+/**
+ * Phone: one flat list where the whole row runs the issue's action. The same issues are visible
+ * as on the desktop (the first few of each group), with one "Zobrazit další" for the rest.
+ */
+function IssueRows({ risks, data, onAction }: { risks: Issue[]; data: Issue[]; onAction: (a: IssueAction) => void }) {
+  const [all, setAll] = useState(false)
+  const items = [...risks, ...data]
+  const collapsed = [...risks.slice(0, ISSUES_SHOWN), ...data.slice(0, ISSUES_SHOWN)]
+  const more = items.length - collapsed.length
+  return <ul className="issues issue-rows">
+    {(all ? items : collapsed).map((issue, i) => {
+      const text = shortIssue(issue)
+      return <li key={i}>
+        <button type="button" className="issue-row" onClick={() => onAction(issue.action)}>
+          {issue.kind === 'risk' ? <AlertTriangle size={16} color="#B34A0A" /> : <Info size={16} color="#5E6166" />}
+          <span className="issue-row-text"><strong>{text.title}</strong><span>{text.detail}</span></span>
+          <span className="sr-only">{issue.action.label}</span>
+          <ChevronRight size={14} className="issue-row-chevron" aria-hidden="true" />
+        </button>
+      </li>
+    })}
+    {more > 0 && <li>
+      <button type="button" className="issue-more link-btn" aria-expanded={all} onClick={() => setAll(!all)}>
+        {all ? 'Zobrazit méně' : `Zobrazit další (${more})`}
+      </button>
+    </li>}
+  </ul>
+}
+
+function CurrentCourses({ state: s, courses, phone, onCourse, onSettings }: {
   state: StudyState
   courses: StudyState['courses']
-  enrolled: boolean
+  phone: boolean
   onCourse: (code: string) => void
   onSettings: () => void
 }) {
   const load = semesterLoad(s, CURRENT_SEMESTER)
   const scale = Math.max(load.limit ?? 0, load.known)
-  return <section className="card" aria-label="Předměty" style={{ display: 'flex', flexDirection: 'column' }}>
-    <div className="card-head"><h3>Předměty</h3>{enrolled && <span className="tag">zapsáno v KOSu</span>}</div>
+  // "42 h z 60 h" with a limit, "32 h týdně" without one.
+  const hours = <>
+    <strong className={`num ${load.over > 0 ? 'warn-text' : ''}`}>{fmt(load.known)} h</strong>
+    <span className="muted">{load.limit !== null ? ` ${zPrep(load.limit)} ${fmt(load.limit)} h` : ' týdně'}</span>
+  </>
+  return <section className="card now-courses" aria-label="Předměty">
+    <div className="card-head"><h3>Předměty</h3>{phone && <span className="card-head-load">{hours}</span>}</div>
     <ul className="list">
       {courses.map(c => <li key={c.code}>
         <button type="button" className="now-course" onClick={() => onCourse(c.code)}>
@@ -154,9 +238,9 @@ function CurrentCourses({ state: s, courses, enrolled, onCourse, onSettings }: {
       </li>)}
       {!courses.length && <li className="feed-empty">V plánu na tento semestr nic není.</li>}
     </ul>
-    <div className="card-foot">
+    {!phone && <div className="card-foot">
       <div className="card-foot-row">
-        <span><strong className="num">{fmt(load.known)} h</strong> týdně{load.limit !== null ? ` ${zPrep(load.limit)} ${fmt(load.limit)} h` : ''}{load.unknownSelfStudy ? ' + samostudium' : ''}</span>
+        <span>{hours}{load.unknownSelfStudy ? <span className="muted"> + samostudium</span> : ''}</span>
         {load.limit === null
           ? <button type="button" className="link-btn" onClick={onSettings}>Nastavit limit</button>
           : load.over > 0 ? <span className="warn-text">o {fmt(load.over)} h přes limit</span> : <span className="ok-text">volno {fmt(load.limit - load.known)} h</span>}
@@ -171,7 +255,7 @@ function CurrentCourses({ state: s, courses, enrolled, onCourse, onSettings }: {
         <span><Swatch className="seg-work" />práce {load.work} h</span>
         {load.selfStudy > 0 && <span><Swatch className="seg-self" />samostudium {fmt(load.selfStudy)} h</span>}
       </div>
-    </div>
+    </div>}
   </section>
 }
 
@@ -221,18 +305,25 @@ function DeadlinesCard({ state, onFix, onCourse, known, names }: { state?: FeedS
   </section>
 }
 
-function Requirements({ state: s }: { state: StudyState }) {
+function Requirements({ state: s, phone }: { state: StudyState; phone: boolean }) {
   const [open, setOpen] = useState(false)
   const groups = groupProgress(s)
   const met = (g: typeof groups[number]) => g.earned + g.planned >= g.credits && g.passedCount + g.plannedCount >= g.count
   const missing = groups.filter(g => !met(g)).length
   const p = progress(s)
-  return <section className="card">
+  const chevron = open ? <ChevronUp size={14} /> : <ChevronDown size={14} />
+  return <section className="card requirements">
     <h2 className="sr-only">Podmínky plánu BIO 2018</h2>
     <button type="button" className="requirements-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <span className="h2">Podmínky plánu BIO 2018</span>
-      <span className="summary">{groups.length - missing} {plural(groups.length - missing, 'skupina', 'skupiny', 'skupin')} v pořádku{missing ? <> · <span className="warn-text">{missing} chybí</span></> : ''}</span>
-      <span className="link-btn">{open ? 'Skrýt' : 'Zobrazit'} {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
+      {phone ? <>
+        <span className="h2">Podmínky BIO 2018</span>
+        <span className="summary">{missing ? <span className="warn-text">{missing} chybí</span> : 'v pořádku'}</span>
+        <span className="requirements-chevron">{chevron}</span>
+      </> : <>
+        <span className="h2">Podmínky plánu BIO 2018</span>
+        <span className="summary">{groups.length - missing} {plural(groups.length - missing, 'skupina', 'skupiny', 'skupin')} v pořádku{missing ? <> · <span className="warn-text">{missing} chybí</span></> : ''}</span>
+        <span className="link-btn">{open ? 'Skrýt' : 'Zobrazit'} {chevron}</span>
+      </>}
     </button>
     {open && <div style={{ borderTop: '1px solid var(--divider)' }}>
       <div style={{ overflowX: 'auto' }}>
@@ -241,7 +332,9 @@ function Requirements({ state: s }: { state: StudyState }) {
           <tbody>
             {groups.map(g => {
               const ok = g.earned >= g.credits && g.passedCount >= g.count
-              const status = ok ? 'splněno' : met(g) ? 'pokryto plánem' : g.count - g.passedCount - g.plannedCount > 0 ? `chybí ${g.count - g.passedCount - g.plannedCount} př.` : `chybí ${g.credits - g.earned - g.planned} kr.`
+              // Both shortfalls when both are short: "chybí 4 kr., 1 př."
+              const short = [g.credits - g.earned - g.planned > 0 ? `${g.credits - g.earned - g.planned} kr.` : '', g.count - g.passedCount - g.plannedCount > 0 ? `${g.count - g.passedCount - g.plannedCount} př.` : ''].filter(Boolean).join(', ')
+              const status = ok ? 'splněno' : met(g) ? 'pokryto plánem' : `chybí ${short}`
               // Credits for credit groups, plus a course count where the count is the real constraint.
               const showCount = !g.credits || (g.count > 1 && g.id !== 'core')
               const unit = (cr: number, n: number) => [g.credits ? `${cr} kr.` : '', showCount ? `${n} př.` : ''].filter(Boolean).join(' · ')

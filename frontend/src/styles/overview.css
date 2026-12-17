@@ -1,0 +1,75 @@
+/* Přehled (components/Overview.tsx): Main.dc.html, the phone board MMain.dc.html and the
+   Přehled, Kalendáře and Týdenní zátěž sections of States.dc.html, on top of index.css. */
+
+.overview .overview-summary { gap: 16px; }
+
+/* No calendars connected: a dashed, see-through prompt next to Předměty. */
+.overview .now-connect { align-items: center; border: 1px dashed var(--strong-line); background: transparent; }
+
+.now-courses { display: flex; flex-direction: column; }
+.overview .card-foot { padding: 12px 16px 14px; border-top-color: var(--line); }
+
+/* Semester cards (desktop). */
+.overview .timeline { grid-template-columns: repeat(auto-fit, minmax(min(136px, 100%), 1fr)); }
+.overview .sem-card { padding: 12px; }
+.overview .sem-card .sem-name { font-size: 14px; font-weight: 500; }
+.overview .sem-card .sem-note { font-size: 12px; line-height: 1.35; text-wrap: pretty; }
+.overview .sem-note.warn-text { color: var(--orange); }
+.overview .sem-note.blue-text { color: var(--blue); }
+
+/* ---- Phone (MMain.dc.html); the markup for these comes from Overview's usePhone ---- */
+
+/* Legend as bare numbers, the average on the right. */
+.legend.bare { column-gap: 14px; row-gap: 6px; font-size: 12.5px; }
+.legend.bare > span { gap: 6px; }
+.legend.bare .legend-average { margin-left: auto; }
+
+/* Co řešit: the whole row is the button. */
+.issue-rows { list-style: none; margin: 0; padding: 0; }
+.issue-rows > li + li { border-top: 1px solid var(--divider); }
+.issue-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; background: none; text-align: left; cursor: pointer; }
+.issue-row:hover { background: var(--hover); }
+.issue-row:focus-visible { outline-offset: -2px; }
+.issue-row > svg { flex: none; }
+.issue-row-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.issue-row-text strong { font-size: 14px; font-weight: 600; }
+.issue-row-text span { font-size: 12.5px; color: var(--muted); }
+.issue-row .issue-row-chevron { color: var(--faint); }
+.issue-rows .issue-more { border-top: 0; min-height: 44px; padding: 10px 14px 10px 40px; }
+
+.now-name { margin-left: 8px; font-size: 12.5px; font-weight: 500; color: var(--blue); }
+.card-head-load { font-size: 12.5px; }
+.card-head-load strong { font-weight: 600; }
+
+/* Semestry: a strip of compact cards that scrolls sideways, edge to edge. */
+.sem-strip { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px; padding: 0 16px 4px; scroll-padding-inline: 16px; }
+.sem-mini { flex: none; width: 116px; display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); text-align: left; cursor: pointer; }
+.sem-mini:hover { border-color: var(--strong-line); }
+.sem-mini.current { border-color: var(--blue); }
+.sem-mini:focus-visible { outline-offset: -2px; }
+.sem-mini .sem-name { font-size: 13px; font-weight: 500; }
+.sem-mini .sem-credits strong { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sem-mini .sem-credits span { font-size: 12px; color: var(--muted); }
+.sem-mini .sem-note { font-size: 12px; color: var(--muted); }
+
+.requirements-chevron { display: flex; color: var(--faint); }
+
+@media (max-width: 760px) {
+  .overview.page { gap: 28px; }
+  .overview .h2 { font-size: 15px; }
+  .overview .section { gap: 10px; }
+  .overview .overview-summary { gap: 12px; }
+  .overview .summary-programme { display: block; font-size: 12.5px; }
+  .overview .summary-credits { gap: 6px; margin-top: 12px; }
+  .overview .summary-credits span { font-size: 17px; }
+  .overview .overview-summary .bar { height: 12px; }
+  .overview .grid-3 { gap: 10px; }
+  .overview .card-head { padding: 12px 14px; }
+  .overview .now-course { min-height: 48px; padding: 8px 14px; }
+  .overview .now-course .name { line-height: 1.4; }
+  .overview .feed-row { min-height: 48px; padding: 8px 14px; align-items: center; gap: 10px; }
+  .overview .feed-title { font-size: 14px; }
+  .overview .feed-title small { font-size: 12.5px; }
+  .overview .requirements-toggle { gap: 8px; padding: 14px; }
+  .overview .requirements-toggle .summary { text-align: right; font-size: 12.5px; }
+}
