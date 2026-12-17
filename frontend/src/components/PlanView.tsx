@@ -183,8 +183,8 @@ export default function PlanView({ state: s, focusPool, onMove, onCourse, onAdd,
 
   // ---- Moving courses ----
 
-  /** The course being moved and where it sits (a semester id or POOL_KEY). */
-  const [drag, setDrag] = useState<{ code: string; from: string } | null>(null)
+  /** The course being moved, where it sits (a semester id or POOL_KEY) and whether the keyboard moves it. */
+  const [drag, setDrag] = useState<{ code: string; from: string; keyboard: boolean } | null>(null)
   /** The target under the pointer (a semester id or POOL_KEY). */
   const [over, setOver] = useState<string | null>(null)
   /** The card under a long press that has not started yet. */
@@ -232,7 +232,7 @@ export default function PlanView({ state: s, focusPool, onMove, onCourse, onAdd,
     keyboardTarget.current = null
     setPressing(null)
     setOver(null)
-    setDrag({ code, from: source.current })
+    setDrag({ code, from: source.current, keyboard: activatorEvent.type.startsWith('key') })
     if (activatorEvent.type.startsWith('touch')) navigator.vibrate?.(8)
   }
 
@@ -280,8 +280,10 @@ export default function PlanView({ state: s, focusPool, onMove, onCourse, onAdd,
   // Phones get "Zima 26" instead of "Zima 2026", so five targets fit in one row.
   const dock = [
     ...board.semesters.map(sem => ({ key: sem.id, label: sem.short, compact: sem.short.replace(/ 20(\d\d)$/, ' $1'), value: `${sem.credits} kr.` })),
-    { key: POOL_KEY, label: 'Zásobník', compact: 'Zásobník', value: `${board.poolSize} př.` },
+    { key: POOL_KEY, label: 'Zásobník', compact: 'Zásobník', value: String(board.poolSize) },
   ]
+  /** Pointer moves fill the target under the pointer; keyboard moves outline the chosen one, the source included. */
+  const dockState = (key: string): DockState => (drag?.keyboard ? (over === key ? 'chosen' : null) : lit(key) ? 'over' : null)
 
   // ---- Render ----
 
@@ -321,9 +323,10 @@ export default function PlanView({ state: s, focusPool, onMove, onCourse, onAdd,
 
   return <main className={`page plan-page ${drag ? 'is-dragging' : ''}`}>
     <div className="plan-head">
-      <h1 className="page-title">Plán semestrů</h1>
+      {/* Phones: "Plán" with the variant select on the right, no legend and no "Přidat předmět" (plan.css). */}
+      <h1 className="page-title">Plán<span className="plan-title-rest"> semestrů</span></h1>
       <label className="variant">
-        Varianta
+        <span className="variant-label">Varianta</span>
         <select
           className="select"
           value={plan.id}
@@ -384,6 +387,11 @@ export default function PlanView({ state: s, focusPool, onMove, onCourse, onAdd,
                 <div className="semester-title">
                   <span><span className="no">{sem.index}</span><span className="name">{sem.name}</span></span>
                   {current && <span className="live-dot">probíhá</span>}
+                  {/* Phones show only this line: "20 kr. · 32 h" (plan.css). */}
+                  <span className="semester-line">
+                    <strong>{sem.credits} kr.</strong>
+                    <span className={sem.load.over > 0 ? 'warn-text' : ''}> · {fmt(sem.load.known)} h{sem.load.unknownTeaching ? ' + ?' : ''}</span>
+                  </span>
                 </div>
                 <div className="semester-sum">
                   <span className="cr"><strong>{sem.credits}</strong><span>kr.</span></span>
@@ -441,8 +449,16 @@ export default function PlanView({ state: s, focusPool, onMove, onCourse, onAdd,
         </aside>
       </div>
 
-      {drag && <div className="plan-dock" aria-hidden="true">
-        {dock.map(t => <DockTarget key={t.key} target={t.key} label={t.label} compact={t.compact} value={t.value} from={t.key === drag.from} over={lit(t.key)} />)}
+      {drag && <div className="plan-dock-wrap">
+        <div className="plan-dock" aria-hidden="true">
+          {dock.map(t => <DockTarget key={t.key} target={t.key} label={t.label} compact={t.compact} value={t.value} from={t.key === drag.from} state={dockState(t.key)} />)}
+        </div>
+        {/* Screen readers get the instructions and announcements instead. */}
+        {drag.keyboard && <div className="dock-keys" aria-hidden="true">
+          <span><kbd>←</kbd><kbd>→</kbd> cíl</span>
+          <span><kbd>mezerník</kbd> položit</span>
+          <span><kbd>Esc</kbd> zrušit</span>
+        </div>}
       </div>}
       <DragOverlay className="plan-overlay" dropAnimation={null} modifiers={OVERLAY_MODIFIERS}>
         {dragged && <div className="drag-chip">
@@ -532,20 +548,26 @@ function DropSection({ id, dropKey, sectionRef, children, ...rest }: {
   return <section ref={ref} data-drop={id} {...rest}>{children}</section>
 }
 
-/** One target of the dock that appears at the bottom of the window while a course is moved. */
-function DockTarget({ target, label, compact, value, from, over }: {
+/** over: under the pointer; chosen: picked with the arrows. */
+type DockState = 'over' | 'chosen' | null
+
+/**
+ * One target of the dock that appears at the bottom of the window while a course is moved:
+ * "Zima 2026 · 20 kr." on one line, on phones "Zima 26" over "20 kr.".
+ */
+function DockTarget({ target, label, compact, value, from, state }: {
   target: string
   label: string
   compact: string
   value: string
   from: boolean
-  over: boolean
+  state: DockState
 }) {
   const id = `dock:${target}`
   const { setNodeRef } = useDroppable({ id, data: { key: target } })
-  return <div ref={setNodeRef} data-drop={id} className={`dock-target ${from ? 'from' : ''} ${over ? 'over' : ''}`}>
+  return <div ref={setNodeRef} data-drop={id} className={`dock-target ${from ? 'from' : ''} ${state ?? ''}`}>
     <span className="dock-name"><span className="wide">{label}</span><span className="compact">{compact}</span></span>
-    <span className="dock-value">{value}</span>
+    <span className="dock-value"><span className="dock-dot">· </span>{value}</span>
   </div>
 }
 
