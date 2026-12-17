@@ -8,7 +8,7 @@ service that day. Everything else is marked as inferred.
 
 | Source | What it has | Access | In the app |
 |---|---|---|---|
-| **Bílá kniha** XML | Study plans with groups, P/PV/V roles, credit limits and the recommended path; per course: code, cs/en name, credits, completion, extent, winter/summer, semesters offered, annotation, syllabus, enrolment conditions, website link | Public, no login. No CORS, so it is fetched server-side | **Yes**: `server/bilakniha.ts`, `/api/plan`, `/api/course` |
+| **Bílá kniha** XML | Study plans with groups, P/PV/V roles, credit limits and the recommended path; per course: code, cs/en name, credits, completion, extent, winter/summer, semesters offered, annotation, syllabus, enrolment conditions, website link | Public, no login. No CORS, so it is fetched server-side | **Yes**: `server/bilakniha.ts`, `/api/plan`, `/api/course`, `/api/search`, `/api/catalogue` |
 | **KOSapi v3** | Course catalogue, study plans with group roles and limits, course instances (capacity, occupancy), parallels with timetable slots, exams, a student's enrolled courses | OAuth 2.0 with a registered app; Atom XML only; no CORS | Client and credentials check only (`server/kosapi.ts`, `/api/kos/status`); data endpoints wait for FEL access. The design's "vypsáno · 112/150 / zatím nevypsáno / plno" chips on plan cards need it |
 | FEL intranet study plans | The same plans as HTML, plus numeric group min/max credits, department codes, recommended semester per course | Public HTML, CORS allowed only for its own origin | No; Bílá kniha covers it |
 | FEL public timetable (`rozvrhy-ng`) | Parallels, rooms, odd/even weeks, capacity, exam dates for the current semester | Public HTML only; `robots.txt` disallows `*education/rozvrh*` | No |
@@ -28,7 +28,14 @@ Last-Modified is the same night).
 - Study plan: `https://bilakniha.cvut.cz/api/2012/cs/plany/plan{PLAN_ID}.xml` (about 800 kB)
 - Recommended path: `…/api/2012/cs/pruchody/pruchod{PATH_ID}.xml`
 - One course: `…/api/2012/cs/predmety/predmet{KOS_ID}.xml`
-- Course code → KOS id: the FEL "all courses" page `…/cs/f3-predmety.html` (about 3.9 MB, about 3,650 courses)
+- Course list: the FEL "all courses" HTML page `…/cs/f3-predmety.html` (about 3.9 MB, about
+  3,650 courses). Each row has code, name (linking to the KOS id), teachers, department,
+  language, completion, credits, extent, winter/summer and the semesters it is offered in
+  (e.g. `B262, B261`, or "Předmět není vypsán"). It maps codes to KOS ids for `/api/course` and
+  `/api/search`, and `GET /api/catalogue` returns every row as a `CatalogueEntry` (about 790 kB
+  of JSON, about 80 kB gzipped) for the Katalog screen. Columns are found by their header, and
+  **the teachers' column is never read**, wherever the page puts it. Six codes outside the usual
+  pattern (e.g. `FY. ČTVRTKY`) are skipped. The page carries no generation date.
 - Each of these also exists under `/en/`.
 
 **BIO plans.** BIO has exactly two study plans: 2018 (`30018325`, path `919024285605`) and 2026
@@ -51,8 +58,10 @@ almost certainly on the 2018 plan (inferred; the user has not confirmed it yet).
 - **`zlsem` is the current setting; `sem_idy` is the history of offerings.**
   `B4B36ZUI` was a summer course (B212…B252) and moved to winter from B261. The hand-made
   catalogue still had it as summer.
-- **Teacher data is never passed on.** The XML includes teachers' e-mails and staff numbers;
-  the API drops all of it.
+- **Teacher data is never passed on.** The XML includes teachers' e-mails and staff numbers,
+  and the "all courses" page their names; the API drops all of it.
+- **The lecture outline ("Osnova", `texty.osnova`) comes only with `/api/course`**, as
+  `outline`, e-mail addresses removed. `/api/plan` leaves it out to stay small.
 - **No published terms of use.** Requests are cached for 12 h in memory and at the CDN.
 
 **What the first sync against the old hand-made catalogue found:** the 18 compulsory electives

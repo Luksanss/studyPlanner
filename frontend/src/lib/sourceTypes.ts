@@ -39,6 +39,32 @@ export interface SourceCourse {
   /** Enrolment conditions and equivalences, as KOS words them (Czech). */
   requisites: string[]
   annotation: string
+  /** "Osnova": the lecture outline (Czech). Only GET /api/course has it; plan courses do not. */
+  outline?: string
+}
+
+/**
+ * One row of the faculty's "all courses" page (GET /api/catalogue). The page's teachers column
+ * is never read.
+ */
+export interface CatalogueEntry {
+  code: string
+  /** KOS internal course id, also used in Bílá kniha URLs. */
+  id: string
+  name: string
+  /** The department's name as the page writes it, e.g. "katedra počítačů"; empty when missing. */
+  department: string
+  /** Language of instruction: "česky", "anglicky", or empty when the page gives none. */
+  language: string
+  /** "Z,ZK", "Z", "KZ", "ZK" or "NIC"; empty when the page gives none. */
+  completion: string
+  /** 0 when the page gives no number. */
+  credits: number
+  /** The extent exactly as KOS writes it, e.g. "2P+2C", "4s" or "14KP+6KC"; may be empty. */
+  range: string
+  season: SourceSeason
+  /** KOS semester codes (e.g. "B262") the course is offered in, newest first; empty when not offered. */
+  offered: string[]
 }
 
 export interface SourceGroup {

@@ -3,8 +3,9 @@
 // in Vercel functions (api/*.ts) and, with a thin adaptor, in Cloudflare.
 //
 //   GET /api/plan?id=30018325   study plan with groups, roles and every course in full
-//   GET /api/course?code=B0B36DBS  one FEL course by code (for electives outside the plan)
+//   GET /api/course?code=B0B36DBS  one FEL course by code, with its lecture outline (for electives outside the plan)
 //   GET /api/search?q=robot      FEL courses by code or name (code, id, name only)
+//   GET /api/catalogue           every FEL course with its catalogue columns (no teachers), for the Katalog screen
 //   POST /api/feed {kind, url}  the student's HUB timetable or Moodle deadlines (personal iCal)
 //   GET /api/kos/status         whether KOSapi credentials are configured and work (no personal data)
 //   POST /api/advisor           the study advisor chat, streamed as NDJSON (server/advisor.ts)
@@ -91,7 +92,13 @@ async function respond(request: Request): Promise<Response> {
     if (route === 'search') {
       const q = (url.searchParams.get('q') || '').slice(0, 80)
       const index = await cached('index:f3', fetchCourseIndex)
-      return json(200, { source: 'bilakniha', results: searchIndex(index, q) }, true)
+      const results = searchIndex(index, q).map(({ code, id, name }) => ({ code, id, name }))
+      return json(200, { source: 'bilakniha', results }, true)
+    }
+    if (route === 'catalogue') {
+      // The same cached page as search and course lookups; Bílá kniha gives it no generation date.
+      const index = await cached('index:f3', fetchCourseIndex)
+      return json(200, envelope(index, null), true)
     }
     return json(404, { error: 'Neznámý endpoint.' })
   } catch (error) {

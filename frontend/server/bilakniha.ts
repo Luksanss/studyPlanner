@@ -5,11 +5,13 @@
 //   /api/2012/cs/plany/plan{PLAN_ID}.xml        whole study plan with every course in full
 //   /api/2012/cs/pruchody/pruchod{PATH_ID}.xml  recommended semester for each course
 //   /api/2012/cs/predmety/predmet{KOS_ID}.xml   one course
-// The XML also lists teachers with e-mails and staff numbers. None of that is passed on, and
-// e-mail addresses inside the free texts (e.g. "konzultace po domluvě - e-mail: …") are removed.
+// and the faculty's "all courses" HTML page (/cs/f3-predmety.html) for the course list.
+// The XML also lists teachers with e-mails and staff numbers, and the HTML page a column of
+// teachers' names. None of that is read or passed on, and e-mail addresses inside the free texts
+// (e.g. "konzultace po domluvě - e-mail: …") are removed.
 
 import { XMLParser } from 'fast-xml-parser'
-import type { SourceCourse, SourceExtent, SourceGroup, SourcePlan, SourceRole, SourceSeason } from '../src/lib/sourceTypes.ts'
+import type { CatalogueEntry, SourceCourse, SourceExtent, SourceGroup, SourcePlan, SourceRole, SourceSeason } from '../src/lib/sourceTypes.ts'
 
 export const BK_ORIGIN = 'https://bilakniha.cvut.cz'
 
@@ -214,10 +216,11 @@ export function parsePathXml(pathXml: string, byId: Map<string, SourceCourse>): 
   return result
 }
 
+/** One course with its lecture outline, which the study plan's courses leave out (size). */
 export function parseCourseXml(xml: string): SourceCourse {
   const root = parser.parse(xml).predmet as Node | undefined
   if (!root || !text(root.kod)) throw new Error('Bílá kniha did not return a course.')
-  return parseCourseNode(root)
+  return { ...parseCourseNode(root), outline: cleanText(((root.texty || {}) as Node).osnova) }
 }
 
 /** The course texts beyond the annotation, as KOS words them (Czech). Used by the advisor. */
@@ -254,16 +257,98 @@ export interface IndexEntry {
   name: string
 }
 
-/** Every course on the faculty's "all courses" page (FEL is /cs/f3-predmety.html). */
-export function parseCourseIndexEntries(html: string): IndexEntry[] {
-  const entries: IndexEntry[] = []
-  const seen = new Set<string>()
-  const row = /<td[^>]*>\s*([A-Z0-9][A-Z0-9-]{1,29})\s*<\/td>\s*<td[^>]*>\s*<a href="predmet(\d+)\.html"[^>]*>([^<]*)<\/a>/g
-  for (const m of html.matchAll(row)) {
-    if (seen.has(m[1])) continue
-    seen.add(m[1])
-    entries.push({ code: m[1], id: m[2], name: decodeEntities(m[3].trim()) })
+/**
+ * The start of a course row: the code cell, then the name cell linking to predmet{KOS_ID}.html.
+ * Tag attributes are matched with [^<>]*, which stops at the next tag, so no attempt can scan
+ * far: the regexes here stay linear even on a malformed 4 MB page.
+ */
+const COURSE_ROW = /<td[^<>]*>\s*([A-Z0-9][A-Z0-9-]{1,29})\s*<\/td>\s*<td[^<>]*>\s*<a href="predmet(\d+)\.html"[^<>]*>([^<]*)<\/a>/g
+
+/**
+ * The catalogue columns, by the folded start of their header label. The teachers' column
+ * ("Vyučující") is deliberately not here: columns are found by their header, so it is never
+ * read, wherever the page moves it.
+ */
+const COLUMNS = {
+  department: 'katedra',
+  language: 'jazyk',
+  completion: 'zakonceni',
+  credits: 'kredit',
+  range: 'rozsah',
+  season: 'semestr',
+  offered: 'vypsan',
+} as const
+type Column = keyof typeof COLUMNS
+
+/**
+ * Where each catalogue column sits, counted in cells after the name cell (-1: not on the page),
+ * and how many cells follow the name. Read from the header cells before the first course row;
+ * with no header, only code, id and name are read.
+ */
+function catalogueColumns(head: string): { at: Record<Column, number>; after: number } {
+  const labels = [...head.matchAll(/<th\b[^<>]*>([^<]{0,200})</g)].map(m => fold(decodeEntities(m[1]).replace(/\s+/g, ' ').trim()))
+  const name = labels.findIndex(l => l.startsWith('nazev'))
+  const at = {} as Record<Column, number>
+  for (const [column, label] of Object.entries(COLUMNS) as [Column, string][]) {
+    const i = name < 0 ? -1 : labels.findIndex((l, j) => j > name && l.startsWith(label))
+    at[column] = i < 0 ? -1 : i - name - 1
   }
+  return { at, after: name < 0 ? -1 : labels.length - name - 1 }
+}
+
+/** A cell's text: tags dropped, entities decoded once, whitespace collapsed. */
+function cellText(html: string): string {
+  return decodeEntities(html.replace(/<[^<>]*>/g, ' ')).replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Every course on the faculty's "all courses" page (FEL is /cs/f3-predmety.html), with its
+ * catalogue columns. Codes outside COURSE_CODE (e.g. "FY. ČTVRTKY") are skipped, as are repeats.
+ *
+ * Linear in the page size (about 4 MB): each row is cut at the next course row, and cells are
+ * found by their opening tags, so only the catalogue cells are ever sliced out. A row whose
+ * cell count differs from the header's keeps only code, id and name, so a malformed row can
+ * never shift the teachers' cell into another column.
+ */
+export function parseCourseIndexEntries(html: string): CatalogueEntry[] {
+  const rows = [...html.matchAll(COURSE_ROW)]
+  if (!rows.length) return []
+  const columns = catalogueColumns(html.slice(0, rows[0].index))
+  const entries: CatalogueEntry[] = []
+  const seen = new Set<string>()
+  rows.forEach((m, i) => {
+    const code = m[1]
+    if (seen.has(code)) return
+    seen.add(code)
+    let rest = html.slice(m.index + m[0].length, i + 1 < rows.length ? rows[i + 1].index : html.length)
+    const end = rest.indexOf('</tr>')
+    if (end >= 0) rest = rest.slice(0, end)
+    // Cell k after the name runs from the end of its opening tag to the next cell (or </td>).
+    const opens = [...rest.matchAll(/<td\b[^<>]*>/g)]
+    const aligned = opens.length === columns.after
+    const cell = (column: Column) => {
+      const k = columns.at[column]
+      const open = aligned && k >= 0 ? opens[k] : undefined
+      if (!open) return ''
+      const from = open.index + open[0].length
+      const raw = rest.slice(from, k + 1 < opens.length ? opens[k + 1].index : rest.length)
+      const close = raw.indexOf('</td>')
+      return cellText(close >= 0 ? raw.slice(0, close) : raw)
+    }
+    const credits = cell('credits')
+    entries.push({
+      code,
+      id: m[2],
+      name: decodeEntities(m[3].trim()),
+      department: cell('department'),
+      language: cell('language'),
+      completion: cell('completion'),
+      credits: /^\d{1,3}(?:[.,]\d{1,2})?$/.test(credits) ? Number(credits.replace(',', '.')) : 0,
+      range: cell('range'),
+      season: parseSeason(cell('season')),
+      offered: [...new Set(cell('offered').match(/\bB\d{2}[12]\b/g) ?? [])].sort().reverse(),
+    })
+  })
   return entries
 }
 
@@ -292,7 +377,7 @@ const folded = new WeakMap<IndexEntry[], { code: string; name: string }[]>()
  * Matches a code prefix, all words of the name, or the abbreviation inside a code ("laga" finds
  * B0B01LAGA), accents ignored; in that order.
  */
-export function searchIndex(entries: IndexEntry[], query: string, limit = 20): IndexEntry[] {
+export function searchIndex<T extends IndexEntry>(entries: T[], query: string, limit = 20): T[] {
   const q = fold(query.trim())
   if (q.length < 2) return []
   let keys = folded.get(entries)
@@ -301,9 +386,9 @@ export function searchIndex(entries: IndexEntry[], query: string, limit = 20): I
     folded.set(entries, keys)
   }
   const words = q.split(/\s+/).filter(Boolean)
-  const byCode: IndexEntry[] = []
-  const byName: IndexEntry[] = []
-  const inCode: IndexEntry[] = []
+  const byCode: T[] = []
+  const byName: T[] = []
+  const inCode: T[] = []
   entries.forEach((e, i) => {
     const k = keys[i]
     if (k.code.startsWith(q)) byCode.push(e)
@@ -347,7 +432,7 @@ export async function fetchPlan(planId: string): Promise<{ plan: SourcePlan; gen
   return { plan, generatedAt: generatedAt(planXml) }
 }
 
-export async function fetchCourseIndex(): Promise<IndexEntry[]> {
+export async function fetchCourseIndex(): Promise<CatalogueEntry[]> {
   const entries = parseCourseIndexEntries(await fetchText('/cs/f3-predmety.html'))
   // FEL lists ~3,650 courses. None at all means the page changed shape: fail (and so don't cache)
   // rather than serve 12 hours of empty searches and 404 lookups.
