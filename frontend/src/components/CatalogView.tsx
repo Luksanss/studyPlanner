@@ -2,7 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from '
 import { Check, ChevronRight, Info, Search, SlidersHorizontal, Star, X } from 'lucide-react'
 import { completedCodes, type StudyState } from '../lib/model'
 import {
-  catalogueRows, chips, clearFilters, COMPLETIONS, countLabel, CREDIT_BANDS, departments, emptySuggestions, filterCount,
+  catalogueRows, chips, clearFilters, COMPLETIONS, countLabel, CREDIT_BANDS, departmentLabel, departments, emptySuggestions, filterCount,
   filterRows, forMe, HOUR_BANDS, isOpen, LANGUAGES, planContext, ROLE_FILTERS, SCOPES, SEASON_FILTERS, SEASON_SHORT,
   semesterOptions, shortName, SORTS, sortRows, type CatalogueFilters, type CatalogueRow, type CatalogueSort, type ForMe,
   type PlanContext,
@@ -384,7 +384,7 @@ function Row({ row, ctx, busy, onOpen, onStar, onPick }: {
     </td>
     <th scope="row" className="course-cell">
       <span className="name-line">{row.role ? <RoleChip role={row.role} /> : <span className="role role-out" title="Mimo plán">–</span>}<span className="name">{row.name}</span></span>
-      <span className="sub-line"><span className="code">{row.code}</span>{row.department && <span>{row.department}</span>}{row.completion && <span>{row.completion}</span>}</span>
+      <span className="sub-line"><span className="code">{row.code}</span>{departmentLabel(row) && <span>{departmentLabel(row)}</span>}{row.completion && <span>{row.completion}</span>}</span>
     </th>
     <td className="r credits">{fmt(row.credits)}</td>
     <td><div className="two-line"><span className="strong-500">{hoursText(row)}</span><span className="range-mono">{row.range || 'rozsah ?'}</span></div></td>

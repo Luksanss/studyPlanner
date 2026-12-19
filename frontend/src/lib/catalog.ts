@@ -440,6 +440,14 @@ export function emptySuggestions(ctx: PlanContext, rows: CatalogueRow[], f: Cata
   return out
 }
 
+/**
+ * The department under a row's code. A study course missing from the FEL list whose code starts
+ * with a digit belongs to another faculty (FEL codes always start with a letter): "jiná fakulta".
+ */
+export function departmentLabel(row: Pick<CatalogueRow, 'code' | 'department' | 'outsideFel'>): string {
+  return row.department || (row.outsideFel && /^\d/.test(row.code) ? 'jiná fakulta' : '')
+}
+
 /** The department names on the list, for the select. */
 export function departments(rows: CatalogueRow[]) {
   return [...new Set(rows.map(r => r.department).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'cs'))

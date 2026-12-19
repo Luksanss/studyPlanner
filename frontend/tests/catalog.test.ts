@@ -4,7 +4,7 @@ import { initialState } from '../src/lib/catalogue.ts'
 import type { Enrollment, StudyState } from '../src/lib/model.ts'
 import type { CatalogueEntry } from '../src/lib/sourceTypes.ts'
 import {
-  catalogueRows, chips, clearFilters, countsToward, DEFAULT_FILTERS, emptySuggestions, extentHours, filterRows, fitsIn,
+  catalogueRows, chips, clearFilters, countsToward, DEFAULT_FILTERS, departmentLabel, emptySuggestions, extentHours, filterRows, fitsIn,
   forMe, isBachelorCode, matchesText, planContext, semesterOptions, sortRows, type CatalogueFilters,
 } from '../src/lib/catalog.ts'
 
@@ -205,4 +205,12 @@ test('The FEL list is saved for next time; offline, the saved copy is shown', as
     g.fetch = realFetch
     delete g.caches
   }
+})
+
+test('Department: a course outside the FEL list with a numeric code is from another faculty', () => {
+  assert.equal(departmentLabel({ code: 'B3B33KUI', department: 'katedra kybernetiky', outsideFel: false }), 'katedra kybernetiky')
+  assert.equal(departmentLabel({ code: '2241050', department: '', outsideFel: true }), 'jiná fakulta')
+  // A FEL code that the list happens to miss is not another faculty's.
+  assert.equal(departmentLabel({ code: 'BV002FC', department: '', outsideFel: true }), '')
+  assert.equal(departmentLabel({ code: '2241050', department: '', outsideFel: false }), '')
 })
