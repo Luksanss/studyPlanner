@@ -142,6 +142,16 @@ test('Stored conversation: the choice of Claude Code on this computer survives, 
   for (const local of ['true', 1, null, undefined]) assert.equal(parseStore(JSON.stringify({ ...emptyStore(), local })).local, false, String(local))
 })
 
+test('Stored conversation: the setup guide counts as seen only once it was opened', () => {
+  assert.equal(emptyStore().guideSeen, false)
+  assert.equal(parseStore(serializeStore({ ...emptyStore(), guideSeen: true })).guideSeen, true)
+  // Stores written before the guide existed have no such field: the dot shows.
+  const old = { version: 1, messages: [], summary: null, profile: emptyProfile(), accessToken: '', local: true }
+  assert.equal(parseStore(JSON.stringify(old)).guideSeen, false)
+  assert.equal(parseStore(JSON.stringify(old)).local, true)
+  for (const guideSeen of ['true', 1, null]) assert.equal(parseStore(JSON.stringify({ ...emptyStore(), guideSeen })).guideSeen, false, String(guideSeen))
+})
+
 test('Remembered preferences are merged without duplicates', () => {
   const p = mergeProfile({ ...emptyProfile(), likes: ['Signály'] }, { type: 'memory', likes: ['signály', 'programování'], selfStudyHours: 5, note: 'Pracuje 20 h týdně.' })
   assert.deepEqual(p.likes, ['Signály', 'programování'])

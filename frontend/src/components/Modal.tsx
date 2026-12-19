@@ -4,12 +4,14 @@ import { useEffect, useRef, type ReactNode } from 'react'
  * Native <dialog>: a centred dialog, or a side panel docked to the right (course detail).
  * Escape and a click on the backdrop close it; focus is trapped by the browser.
  */
-export default function Modal({ label, onClose, children, variant = 'dialog', wide = false }: {
+export default function Modal({ label, onClose, children, variant = 'dialog', wide = false, className = '' }: {
   label: string
   onClose: () => void
   children: ReactNode
   variant?: 'dialog' | 'panel'
   wide?: boolean
+  /** An extra class on the <dialog>, for a dialog with its own size or phone layout. */
+  className?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -29,7 +31,7 @@ export default function Modal({ label, onClose, children, variant = 'dialog', wi
   return <dialog
     ref={ref}
     aria-label={label}
-    className={variant === 'panel' ? 'panel' : `dialog ${wide ? 'wide' : ''}`}
+    className={`${variant === 'panel' ? 'panel' : `dialog ${wide ? 'wide' : ''}`} ${className}`.trim()}
     onCancel={e => { e.preventDefault(); onClose() }}
     onClick={e => {
       if (e.target !== ref.current) return

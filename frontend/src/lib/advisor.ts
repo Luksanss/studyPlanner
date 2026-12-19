@@ -316,10 +316,12 @@ export interface AdvisorStore {
    * lib/api.ts), which answers through their Claude Code, instead of this deployment's /api.
    */
   local: boolean
+  /** The user has opened the guide to running the advisor on their own computer (no "new" dot). */
+  guideSeen: boolean
 }
 
 export const emptyProfile = (): AdvisorProfile => ({ likes: [], dislikes: [], selfStudyHours: null, notes: [] })
-export const emptyStore = (): AdvisorStore => ({ version: 1, messages: [], summary: null, profile: emptyProfile(), accessToken: '', local: false })
+export const emptyStore = (): AdvisorStore => ({ version: 1, messages: [], summary: null, profile: emptyProfile(), accessToken: '', local: false, guideSeen: false })
 
 const isStr = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const strList = (v: unknown, maxItems: number, maxLen: number) =>
@@ -344,6 +346,7 @@ export function parseStore(raw: string | null): AdvisorStore {
       profile: { likes: strList(p.likes, 12, 80), dislikes: strList(p.dislikes, 12, 80), selfStudyHours: hours, notes: strList(p.notes, 12, 160) },
       accessToken: isStr(v.accessToken, 200) ? v.accessToken : '',
       local: v.local === true,
+      guideSeen: v.guideSeen === true,
     }
   } catch {
     return emptyStore()

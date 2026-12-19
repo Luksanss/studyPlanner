@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type JSX, type KeyboardEvent, type ReactNode } from 'react'
-import { AlertTriangle, ArrowUp, Check, ChevronDown, ExternalLink, Info, Laptop, RotateCcw, Square } from 'lucide-react'
+import { AlertTriangle, ArrowUp, Check, ChevronDown, CircleHelp, ExternalLink, Info, Laptop, RotateCcw, Square } from 'lucide-react'
 import { activePlan, completedCodes, SEMESTERS, semesterLabel, type Course, type StudyState } from '../lib/model'
 import { checkRequisites, isWinter } from '../lib/insights'
 import {
@@ -8,7 +8,8 @@ import {
   type AdvisorEvent, type AdvisorStore, type ChatMessage, type Difficulty, type Inline, type SuggestionItem, type SuggestionSet,
 } from '../lib/advisor'
 import { apiUrl, LOCAL_API, localApiUrl, localInit, loopbackPermission } from '../lib/api'
-import { fmt, teachingHours } from './ui'
+import SetupGuide, { GUIDE_STEP } from './SetupGuide'
+import { fmt, teachingHours, usePhone } from './ui'
 import '../styles/advisor.css'
 
 const STARTERS = [
@@ -75,6 +76,9 @@ export default function AdvisorView({ state, onAddToPlan }: {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [askAccess, setAskAccess] = useState(false)
+  /** The open step of the guide to running the advisor on this computer, or null. */
+  const [guide, setGuide] = useState<number | null>(null)
+  const phone = usePhone()
   /** This deployment's advisor, and the dev server on this computer once the user turns to it. */
   const [backend, setBackend] = useState<BackendStatus | null>(null)
   const [local, setLocal] = useState<LocalState | null>(null)
@@ -128,6 +132,11 @@ export default function AdvisorView({ state, onAddToPlan }: {
     if (!next) return
     setLocal(next)
     if (next.link === 'ok' && !storeRef.current.local) update(s => ({ ...s, local: true }))
+  }
+
+  function openGuide(step: number = GUIDE_STEP.intro) {
+    setGuide(step)
+    if (!storeRef.current.guideSeen) update(s => ({ ...s, guideSeen: true }))
   }
 
   function leaveLocal() {
@@ -258,6 +267,11 @@ export default function AdvisorView({ state, onAddToPlan }: {
   // The backend that answers now; once the one on this computer works, an earlier "needs a key" can be retried.
   const current = store.local ? (local?.link === 'ok' ? local.status : null) : backend
   const noRetry = store.local && local?.link === 'ok' ? NO_RETRY.filter(code => code !== 'no_key') : NO_RETRY
+  // This deployment cannot answer and the user has not turned to this computer: the offer shows.
+  const offerLocal = !store.local && backend?.backend === null && !ON_LOCAL_PAGE
+  // Until some backend is known to answer (and Claude Code is not known to be logged out), the empty
+  // chat is the design's first visit: one line, no starters that could only fail, and no rules yet.
+  const ready = !!current?.backend && current.loggedIn !== false
   const profile = store.profile
   const remembered = [
     ...profile.likes.map(x => `baví: ${x}`),
@@ -270,18 +284,18 @@ export default function AdvisorView({ state, onAddToPlan }: {
     <header className="advisor-head">
       <h1 className="page-title">Poradce</h1>
       <button type="button" className={`link-btn ${store.messages.length ? '' : 'adv-new-empty'}`} onClick={newConversation} disabled={busy || !store.messages.length}><RotateCcw size={14} />Nový rozhovor</button>
-      <p className="advisor-sources">
-        Zdroje: {MAIN_SOURCES.map((d, i) => <span key={d.prefix}>{i > 0 && ' · '}<a href={d.url} target="_blank" rel="noreferrer">{d.title}</a></span>)}
-      </p>
     </header>
 
     <div className="chat">
       {store.summary && <div className="adv-divider" aria-hidden="true"><span />starší zprávy jsou shrnuté<span /></div>}
-      <PinnedRules state={state} summary={store.summary?.text ?? null} />
+      {(ready || store.messages.length > 0) && <PinnedRules state={state} summary={store.summary?.text ?? null} />}
 
-      {!store.messages.length && <div className="adv-empty">
-        <p>Zeptej se na pravidla studia nebo si nech poradit předměty. Vidím tvoje výsledky a plán, odpovídám podle studijního řádu a katalogu v Bílé knize.</p>
-        <div className="quick-replies">{STARTERS.map(s => <button type="button" key={s} className="adv-reply" onClick={() => send(s)}>{s}</button>)}</div>
+      {!store.messages.length && <div className="adv-bot adv-empty">
+        <Avatar />
+        <div className="adv-bot-body">
+          <p>Poradím s výběrem předmětů, pravidly zápisu i tvým plánem.</p>
+          {ready && <div className="quick-replies">{STARTERS.map(s => <button type="button" key={s} className="adv-reply" onClick={() => send(s)}>{s}</button>)}</div>}
+        </div>
       </div>}
 
       {store.messages.map(m => m.role === 'user'
@@ -323,15 +337,25 @@ export default function AdvisorView({ state, onAddToPlan }: {
           : <button type="submit" className="adv-send" aria-label="Odeslat" disabled={!draft.trim()}><ArrowUp size={16} /></button>}
       </form>
       {store.local
-        ? <LocalLine state={local} onConnect={() => void checkLocal(true)} onLeave={leaveLocal} />
-        : backend?.backend === null && !ON_LOCAL_PAGE && <LocalOffer state={local} onConnect={() => void checkLocal(true)} />}
-      {current?.backend === 'claude-code' && current.loggedIn === false && <p className="chat-hint adv-login">
-        Claude Code na tvém počítači není přihlášený. V terminálu spusť <code>claude auth login</code> a pak se zeptej znovu.
-      </p>}
+        ? <LocalLine state={local} onConnect={() => void checkLocal(true)} onLeave={leaveLocal} onGuide={openGuide} />
+        : offerLocal && (phone
+          // A phone cannot run the dev server; it can only read how to set it up on a computer.
+          ? <p className="adv-guide-row"><button type="button" className="adv-guide-link" onClick={() => openGuide()}><CircleHelp size={13} />Jak spustit poradce na počítači</button></p>
+          : <LocalOffer state={local} isNew={!store.guideSeen} onConnect={() => void checkLocal(true)} onGuide={openGuide} />)}
+      {current?.backend === 'claude-code' && current.loggedIn === false && <div className="alert adv-notice" role="status">
+        <AlertTriangle size={15} />
+        <span>Claude Code na tvém počítači není přihlášený. V terminálu spusť <code>claude auth login</code> a pak se zeptej znovu. <button type="button" className="link-btn" onClick={() => openGuide(GUIDE_STEP.login)}>Návod</button></span>
+      </div>}
       {remembered.length > 0 && <p className="chat-hint adv-privacy">
         Pamatuju si: {remembered.join(', ')}. <button type="button" className="link-btn" onClick={() => update(s => ({ ...s, profile: { likes: [], dislikes: [], selfStudyHours: null, notes: [] } }))}>Zapomenout</button>
       </p>}
     </div>
+
+    {guide !== null && <SetupGuide
+      start={guide}
+      onClose={() => setGuide(null)}
+      onConnect={phone || ON_LOCAL_PAGE ? undefined : () => void checkLocal(true)}
+    />}
   </main>
 }
 
@@ -355,6 +379,9 @@ function PinnedRules({ state, summary }: { state: StudyState; summary: string | 
         <p className="adv-pinned-label">Starší část rozhovoru</p>
         <p className="adv-pinned-summary">{summary}</p>
       </>}
+      <p className="adv-pinned-sources">
+        Zdroje: {MAIN_SOURCES.map(d => <a key={d.prefix} href={d.url} target="_blank" rel="noreferrer">{d.title}<ExternalLink size={11} /></a>)}
+      </p>
     </div>
   </details>
 }
@@ -547,26 +574,46 @@ function localProblem(state: LocalState | null): string | null {
   return null
 }
 
-/** Offered when this deployment's advisor has no backend (no API key on Vercel). */
-function LocalOffer({ state, onConnect }: { state: LocalState | null; onConnect: () => void }) {
+/** Which step of the guide answers this problem: the login, or starting the dev server. */
+function guideStepFor(state: LocalState | null): number {
+  if (state?.link === 'none') return GUIDE_STEP.login
+  if (state?.link === 'blocked') return GUIDE_STEP.connect
+  return GUIDE_STEP.start
+}
+
+/**
+ * Offered when this deployment's advisor has no backend (no API key on Vercel), with the guide
+ * ("Jak to spustit", with a dot until it was first opened). A refused browser permission replaces
+ * the row with a box: the button cannot help until the user allows it and reloads.
+ */
+function LocalOffer({ state, isNew, onConnect, onGuide }: { state: LocalState | null; isNew: boolean; onConnect: () => void; onGuide: (step?: number) => void }) {
+  if (state?.link === 'blocked') return <div className="alert adv-notice" role="status">
+    <AlertTriangle size={15} />
+    <span>{localProblem(state)} <button type="button" className="link-btn" onClick={() => onGuide(GUIDE_STEP.connect)}>Návod</button></span>
+  </div>
   const problem = localProblem(state)
   return <div className="adv-local">
-    <button type="button" className="btn" disabled={state?.link === 'checking'} onClick={onConnect}><Laptop size={14} />Použít Claude Code na tomto počítači</button>
-    <span className={problem ? 'warn-text' : ''} role="status">{state?.link === 'checking' ? 'Hledám…' : problem ?? 'Musí na něm běžet npm run dev.'}</span>
+    <button type="button" className="btn" disabled={state?.link === 'checking'} onClick={onConnect}><Laptop size={15} />Použít Claude Code na tomto počítači</button>
+    <span role="status">{state?.link === 'checking' ? 'Hledám…' : problem ? <span className="warn-text">{problem}</span> : 'Musí na něm běžet npm run dev.'}</span>
+    <button type="button" className="adv-guide-link" onClick={() => onGuide(problem ? guideStepFor(state) : GUIDE_STEP.intro)}>
+      <CircleHelp size={13} />Jak to spustit{isNew && <><span className="adv-new-dot" aria-hidden="true" /><span className="sr-only">(nové)</span></>}
+    </button>
   </div>
 }
 
 /** Which backend answers once the user chose this computer, quietly; louder when it does not. */
-function LocalLine({ state, onConnect, onLeave }: { state: LocalState | null; onConnect: () => void; onLeave: () => void }) {
+function LocalLine({ state, onConnect, onLeave, onGuide }: { state: LocalState | null; onConnect: () => void; onLeave: () => void; onGuide: (step?: number) => void }) {
   const problem = localProblem(state)
   const leave = <button type="button" className="link-btn" onClick={onLeave}>Přepnout zpět</button>
-  if (!state || state.link === 'checking') return <p className="chat-hint adv-via"><Laptop size={12} />Hledám Claude Code na tomhle počítači… · {leave}</p>
+  if (!state || state.link === 'checking') return <p className="chat-hint adv-via"><Laptop size={13} />Hledám Claude Code na tomhle počítači… · {leave}</p>
   if (state.link === 'ok') return <p className="chat-hint adv-via">
-    <Laptop size={12} />Odpovídá {state.status.backend === 'api' ? 'Claude API přes tenhle počítač' : 'Claude Code na tomhle počítači'} · {leave}
+    <Laptop size={13} />Odpovídá {state.status.backend === 'api' ? 'Claude API přes tenhle počítač' : 'Claude Code na tomhle počítači'} · {leave}
   </p>
   return <p className="chat-hint adv-via" role="status">
-    <Laptop size={12} />{state.link === 'ask' ? 'Poradce jede přes Claude Code na tomhle počítači.' : <span className="warn-text">{problem}</span>}{' '}
-    <button type="button" className="link-btn" onClick={onConnect}>{state.link === 'ask' ? 'Připojit' : 'Zkusit znovu'}</button> · {leave}
+    {state.link === 'ask' ? <><Laptop size={13} />Poradce jede přes Claude Code na tomhle počítači.</> : <span className="warn-text">{problem}</span>}{' '}
+    <button type="button" className="link-btn" onClick={onConnect}>{state.link === 'ask' ? 'Připojit' : 'Zkusit znovu'}</button>
+    {state.link !== 'ask' && <>{' · '}<button type="button" className="link-btn" onClick={() => onGuide(guideStepFor(state))}>Návod</button></>}
+    {' · '}{leave}
   </p>
 }
 
