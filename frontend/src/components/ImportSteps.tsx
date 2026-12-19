@@ -36,7 +36,11 @@ export function useImportReader(mode: ImportMode) {
       setPreview(await readImport(file))
       setFileName(file.name)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Soubor se mi nepodařilo přečíst.')
+      // A TypeError comes from the browser lacking something pdf.js needs, not from the file:
+      // our own parser throws plain Errors with Czech messages.
+      setError(e instanceof TypeError
+        ? `Tenhle prohlížeč PDF nepřečte (${e.message}). Aktualizuj ho, nebo zkus Chrome.`
+        : e instanceof Error ? e.message : 'Soubor se mi nepodařilo přečíst.')
     } finally {
       setBusy(false)
     }

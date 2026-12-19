@@ -371,6 +371,14 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - **0-credit courses are real obligations**, e.g. the two English courses.
 - **The PDF transcript has no P/PV/V role.** The role comes from the catalogue. Courses the
   catalogue does not know are marked unverified and can be edited.
+- **PDFs are read with pdf.js's legacy build plus a `Promise.withResolvers` polyfill**
+  (`lib/pdfPolyfills.ts`, loaded in the page and first in the worker `lib/pdfWorker.ts`,
+  2026-12-19). The default build calls JavaScript only the newest browsers have
+  (`Map.getOrInsertComputed`, `Math.sumPrecise`, `Promise.try`…), and even the legacy build calls
+  `Promise.withResolvers` unguarded (Safari 17.4+). A friend's import failed in Safari on an older
+  macOS. Simulated in Node with those APIs removed: the legacy build plus the polyfill reads a PDF
+  with embedded fonts; the default build does not. A `TypeError` during import now reads "Tenhle
+  prohlížeč PDF nepřečte (…)". Not yet confirmed on her machine.
 - **The PDF parser reads text by column position**, not as one flat string. The grade column
   must be told apart from the "Uzav." column, which also holds an "A". Wrapped course names
   are supported. If the transcript has a credit total, the imported credits must match it or

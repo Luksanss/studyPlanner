@@ -67,6 +67,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), catalogueApi()],
     base: './',
+    // The PDF worker (src/lib/pdfWorker.ts) is an ES module: pdf.js starts it with type 'module'.
+    worker: { format: 'es' },
     // cors: false turns off Vite's own CORS middleware, which runs before the /api middleware,
     // answers every OPTIONS itself and allows any localhost origin. /api does its own CORS
     // (server/cors.ts), so the dev server answers cross-origin requests exactly as Vercel does.
