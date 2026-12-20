@@ -7,22 +7,23 @@ import { apiUrl, DEFAULT_LOCAL_API, isLoopback, LOCAL_API, localApiUrl, localBas
 // Every request here is rejected by validation before the server would fetch anything.
 
 const PAGES = 'https://luksanss.github.io'
-const VERCEL = 'https://semester-planner-eta.vercel.app'
+const VERCEL = 'https://felvrh.vercel.app'
+const OLD_VERCEL = 'https://semester-planner-eta.vercel.app'
 const FOREIGN = 'https://evil.example'
 
 function request(path: string, init: RequestInit & { origin?: string } = {}) {
   const headers = new Headers(init.headers)
   if (init.origin) headers.set('Origin', init.origin)
-  return new Request(`https://semester-planner-eta.vercel.app${path}`, { ...init, headers })
+  return new Request(`https://felvrh.vercel.app${path}`, { ...init, headers })
 }
 
 function varies(response: Response) {
   return (response.headers.get('vary') ?? '').split(',').map(s => s.trim().toLowerCase()).includes('origin')
 }
 
-test('The Pages and Vercel origins are the built-in allow-list', () => {
-  assert.deepEqual([...ALLOWED_ORIGINS], [PAGES, VERCEL])
-  assert.deepEqual([...allowedOrigins({})], [PAGES, VERCEL])
+test('The Pages origin and both Vercel addresses are the built-in allow-list', () => {
+  assert.deepEqual([...ALLOWED_ORIGINS], [PAGES, VERCEL, OLD_VERCEL])
+  assert.deepEqual([...allowedOrigins({})], [PAGES, VERCEL, OLD_VERCEL])
 })
 
 test('A GET from the Pages origin gets CORS headers and its body unchanged', async () => {
@@ -131,7 +132,7 @@ test('withCors keeps an existing Vary header and the status', async () => {
 
 test('API_ALLOWED_ORIGINS adds bare origins only', () => {
   const origins = allowedOrigins({ API_ALLOWED_ORIGINS: ' http://localhost:4173 ,*, https://Example.org/, https://a.example/path, https://user@b.example, ftp://c.example, null,,' })
-  assert.deepEqual([...origins], [PAGES, VERCEL, 'http://localhost:4173', 'https://example.org'])
+  assert.deepEqual([...origins], [PAGES, VERCEL, OLD_VERCEL, 'http://localhost:4173', 'https://example.org'])
   const allowed = preflight(request('/api/plan', { method: 'OPTIONS', origin: 'http://localhost:4173' }), { API_ALLOWED_ORIGINS: 'http://localhost:4173' })
   assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:4173')
   const wildcard = preflight(request('/api/plan', { method: 'OPTIONS', origin: FOREIGN }), { API_ALLOWED_ORIGINS: '*' })
@@ -153,7 +154,7 @@ function local(path: string, init: RequestInit & { origin?: string } = {}) {
 }
 
 test('The dev server answers the hosted origins; the old Private Network Access preflight only for them', async () => {
-  for (const origin of [PAGES, VERCEL]) {
+  for (const origin of [PAGES, VERCEL, OLD_VERCEL]) {
     const response = await handleApi(local('/api/advisor', {
       method: 'OPTIONS',
       origin,
@@ -232,7 +233,7 @@ test('The local dev server address: default, build-time override, and the fetch 
   assert.equal(localApiUrl('api/advisor'), 'http://127.0.0.1:5173/api/advisor')
   assert.equal(localApiUrl('/api/advisor', 'http://localhost:5173/sub/'), 'http://localhost:5173/sub/api/advisor')
   for (const url of ['http://127.0.0.1:5173/', 'http://127.8.0.1/', 'http://localhost:5173/', 'http://app.localhost/', 'http://[::1]:5173/']) assert.ok(isLoopback(url), url)
-  for (const url of ['http://192.168.1.2:5173/', 'https://semester-planner-eta.vercel.app/', 'http://127.0.0.1.evil.example/']) assert.ok(!isLoopback(url), url)
+  for (const url of ['http://192.168.1.2:5173/', 'https://felvrh.vercel.app/', 'http://127.0.0.1.evil.example/']) assert.ok(!isLoopback(url), url)
   const signal = new AbortController().signal
   assert.deepEqual(localInit({ method: 'POST', signal }), { method: 'POST', signal, mode: 'cors', targetAddressSpace: 'loopback' })
   assert.deepEqual(localInit({}, 'http://192.168.1.2:5173/'), { mode: 'cors' })

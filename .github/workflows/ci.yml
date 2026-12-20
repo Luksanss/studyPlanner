@@ -83,7 +83,7 @@ jobs:
         if: steps.tip.outputs.current == 'true'
         working-directory: frontend
         env:
-          VITE_API_BASE: https://semester-planner-eta.vercel.app/
+          VITE_API_BASE: https://felvrh.vercel.app/
         run: |
           npm ci
           npm run build

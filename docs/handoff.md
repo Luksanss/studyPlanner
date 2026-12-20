@@ -58,7 +58,7 @@ experiment with an Express `backend/server.js`; it was never merged and V2 does 
 
 **CI** is `.github/workflows/ci.yml`. On every push and pull request: `npm ci`, `npm test`,
 `npm run build`, `npm run lint` on Node 26. On a push to `main` a second job builds with
-`VITE_API_BASE=https://semester-planner-eta.vercel.app/` and deploys it to Pages with
+`VITE_API_BASE=https://felvrh.vercel.app/` and deploys it to Pages with
 `actions/upload-pages-artifact` + `actions/deploy-pages` (Pages source: GitHub Actions, set
 2026-12-16). A run whose commit is no longer the tip of `main` skips the deploy, so an older
 build never lands on a newer one.
@@ -69,8 +69,13 @@ go to the Vercel deployment across origins; `server/cors.ts` allows exactly
 validation and advisor status all answered. That origin's localStorage may still hold data
 from the September build; the same key and migrations read it.
 
-**Live on Vercel since 2026-12-12:** <https://semester-planner-eta.vercel.app>.
-- Project `luksanss/semester-planner`. Since 2026-12-16 it is **connected to the GitHub repo**
+**Live on Vercel since 2026-12-12:** <https://felvrh.vercel.app> since 2026-12-20, before that
+<https://semester-planner-eta.vercel.app> (still served, same deployment). The user renamed the
+project to `felvrh` and added the shorter domain; `semester-planner.vercel.app` belongs to a
+stranger's app, hence the old `-eta`. localStorage is per origin, so a plan on the old address
+moves by a JSON backup (calendar links are not in it and are pasted again; the advisor
+conversation stays behind). Keep the old address without a redirect until the user has moved.
+- Project `luksanss/felvrh` (was `luksanss/semester-planner`). Since 2026-12-16 it is **connected to the GitHub repo**
   with Root Directory `frontend`, so every push to `main` deploys production. The Vercel GitHub
   App is installed for this one repository only.
 - Build settings are pinned in `frontend/vercel.json`.
@@ -233,7 +238,7 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - **Every POST must be JSON from an allowed or the server's own origin** (`postGuard` in
   `server/cors.ts`, 2026-12-17). The dev server now answers the hosted advisor, so without this a
   foreign page could make the user's Claude Code run with a plain form post. The allow-list is
-  the Pages and the Vercel origin.
+  the Pages origin and both Vercel addresses.
 - **The sticky plan side column scrolls; its cards never shrink** (2026-12-17). The user's two
   bug reports ("splněno line shows only on the Opakování tab", "can't scroll") were one cause:
   cards clip their overflow, so as flex items under the column's max height they shrank, cutting
@@ -477,7 +482,7 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - **A push to `main` is a production deploy**, to Vercel and to GitHub Pages at once. Run
   `npm test` and `npm run build` before pushing; CI runs them too, but Vercel deploys in
   parallel and does not wait for CI. The old `npm run deploy` (gh-pages) script is gone.
-- **CORS allows exactly the Pages and Vercel origins** (`server/cors.ts`). Adding origins goes
+- **CORS allows exactly the Pages origin and the two Vercel addresses** (`server/cors.ts`). Adding origins goes
   through `API_ALLOWED_ORIGINS`, never `*`: the advisor spends the user's API credit (or runs
   their local Claude Code) and the feed proxy carries personal calendar tokens. Keep `postGuard`.
 - **The dev middleware builds its request URL from the Host header** and relies on Vite's host

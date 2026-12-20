@@ -20,8 +20,8 @@ npm run dev
 
 Každý push na `main` se nasadí sám, ruční krok není potřeba:
 
-- **Vercel** (aplikace i `/api`): <https://semester-planner-eta.vercel.app>, přes napojení repozitáře.
-- **GitHub Pages**: <https://luksanss.github.io/studyPlanner/>, přes workflow `.github/workflows/ci.yml` po úspěšných testech a buildu. Pages jsou statické, takže `/api` volají na Vercelu (CORS povoluje jen tuhle adresu).
+- **Vercel** (aplikace i `/api`): <https://felvrh.vercel.app>, přes napojení repozitáře. Původní adresa <https://semester-planner-eta.vercel.app> ukazuje na stejné nasazení, ale její data v prohlížeči jsou oddělená, takže plán z ní přeneseš zálohou (Nastavení → Záloha).
+- **GitHub Pages**: <https://luksanss.github.io/studyPlanner/>, přes workflow `.github/workflows/ci.yml` po úspěšných testech a buildu. Pages jsou statické, takže `/api` volají na Vercelu (CORS povoluje jen Pages a adresy Vercelu).
 
 Pull requesty a pushe prochází stejnými kontrolami: testy, build a lint.
 

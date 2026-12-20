@@ -14,11 +14,17 @@ type Env = Record<string, string | undefined>
 const processEnv = (): Env => (globalThis as { process?: { env: Env } }).process?.env ?? {}
 
 /**
- * The GitHub Pages site and the Vercel deployment. On Vercel the latter is same-origin anyway;
- * the local dev server needs it to answer the hosted advisor. API_ALLOWED_ORIGINS
- * (comma-separated, server-side only) can add more.
+ * The GitHub Pages site and the Vercel deployment under both its addresses: felvrh.vercel.app
+ * since 2026-12-20, and the first one, semester-planner-eta.vercel.app, which still serves the
+ * same deployment and whose localStorage may still hold a plan to move. On Vercel these are
+ * same-origin anyway; the local dev server needs them to answer the hosted advisor.
+ * API_ALLOWED_ORIGINS (comma-separated, server-side only) can add more.
  */
-export const ALLOWED_ORIGINS: readonly string[] = ['https://luksanss.github.io', 'https://semester-planner-eta.vercel.app']
+export const ALLOWED_ORIGINS: readonly string[] = [
+  'https://luksanss.github.io',
+  'https://felvrh.vercel.app',
+  'https://semester-planner-eta.vercel.app',
+]
 
 const ALLOW_METHODS = 'GET, POST, OPTIONS'
 const ALLOW_HEADERS = 'Content-Type, Authorization'

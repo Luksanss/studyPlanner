@@ -63,7 +63,7 @@ function mockBilaKniha(page: string) {
   return { urls, restore: () => { globalThis.fetch = original } }
 }
 
-const get = (path: string, init: RequestInit = {}) => handleApi(new Request(`https://semester-planner-eta.vercel.app${path}`, { ...init, headers: { Origin: PAGES, ...init.headers } }))
+const get = (path: string, init: RequestInit = {}) => handleApi(new Request(`https://felvrh.vercel.app${path}`, { ...init, headers: { Origin: PAGES, ...init.headers } }))
 
 test('GET /api/catalogue: every FEL course with its catalogue columns, cached, for the Pages origin', async () => {
   // A page that no longer parses is a 502, and is not cached: the next request fetches again.
