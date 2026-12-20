@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState, type FormEvent, type JSX, type KeyboardEvent, type ReactNode } from 'react'
-import { AlertTriangle, ArrowUp, Check, ChevronDown, CircleHelp, ExternalLink, Info, Laptop, RotateCcw, Square } from 'lucide-react'
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent, type JSX, type KeyboardEvent, type ReactNode } from 'react'
+import { AlertTriangle, ArrowUp, Check, ChevronDown, CircleHelp, ExternalLink, FileText, Info, Laptop, Paperclip, RotateCcw, Square, X } from 'lucide-react'
 import { activePlan, completedCodes, SEMESTERS, semesterLabel, type Course, type StudyState } from '../lib/model'
 import { checkRequisites, isWinter } from '../lib/insights'
 import {
-  ADVISOR_STORAGE_KEY, applyEvent, buildRequest, buildStudentContext, citationUrl, DIFFICULTY_LABEL, MAIN_SOURCES,
+  ADVISOR_STORAGE_KEY, applyEvent, attachmentIds, buildRequest, buildStudentContext, citationUrl, DIFFICULTY_LABEL, MAIN_SOURCES,
   MAX_MESSAGE_CHARS, mergeProfile, parseInline, parseNdjson, parseRich, parseStore, pinnedRules, serializeStore,
   type AdvisorEvent, type AdvisorStore, type ChatMessage, type Difficulty, type Inline, type SuggestionItem, type SuggestionSet,
 } from '../lib/advisor'
 import { apiUrl, LOCAL_API, localApiUrl, localInit, loopbackPermission } from '../lib/api'
+import { formatSize, isImage, MAX_ATTACHMENTS, type AttachmentMeta, type AttachmentType } from '../lib/attachments'
+import { clearFiles, fileUrl, forgetFilesExcept, keepFiles, loadFiles, prepareFile, type PreparedFile } from '../lib/advisorFiles'
 import SetupGuide, { GUIDE_STEP } from './SetupGuide'
 import { fmt, teachingHours, usePhone } from './ui'
 import '../styles/advisor.css'
@@ -85,6 +87,13 @@ export default function AdvisorView({ state, onAddToPlan }: {
   const storeRef = useRef(store)
   const abortRef = useRef<AbortController | null>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  /** Files attached to the message being written, not sent yet. */
+  const [pending, setPending] = useState<PreparedFile[]>([])
+  const pendingRef = useRef(pending)
+  const [preparing, setPreparing] = useState(false)
+  const [fileNote, setFileNote] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
 
   function update(change: (s: AdvisorStore) => AdvisorStore) {
     storeRef.current = change(storeRef.current)
@@ -104,6 +113,9 @@ export default function AdvisorView({ state, onAddToPlan }: {
   }, [store])
 
   useEffect(() => () => abortRef.current?.abort(), [])
+
+  // Files of messages that are gone (older than the stored window, or a conversation another tab cleared).
+  useEffect(() => { void forgetFilesExcept(attachmentIds(storeRef.current)) }, [])
 
   // Which backend answers: this deployment's, or the dev server on this computer if the user chose it.
   useEffect(() => {
@@ -174,7 +186,6 @@ export default function AdvisorView({ state, onAddToPlan }: {
   async function ask(botId: string) {
     const snapshot = storeRef.current
     const history = { ...snapshot, messages: snapshot.messages.filter(m => m.id !== botId) }
-    const request = buildRequest(history, buildStudentContext(state, snapshot.profile))
     const controller = new AbortController()
     abortRef.current = controller
     const viaLocal = snapshot.local
@@ -182,6 +193,7 @@ export default function AdvisorView({ state, onAddToPlan }: {
     setBusy(true)
     setStatus('')
     try {
+      const request = buildRequest(history, buildStudentContext(state, snapshot.profile), await loadFiles(attachmentIds(history)))
       const init: RequestInit = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders(snapshot.accessToken) },
@@ -229,12 +241,72 @@ export default function AdvisorView({ state, onAddToPlan }: {
 
   function send(text: string) {
     const content = text.trim().slice(0, MAX_MESSAGE_CHARS)
-    if (!content || busy) return
-    const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', parts: [{ type: 'text', text: content }], createdAt: now() }
+    const files = pendingRef.current
+    if ((!content && !files.length) || busy || preparing) return
+    const user: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      parts: content ? [{ type: 'text', text: content }] : [],
+      ...(files.length ? { attachments: files.map(f => f.meta) } : {}),
+      createdAt: now(),
+    }
     const bot: ChatMessage = { id: crypto.randomUUID(), role: 'assistant', parts: [], status: 'streaming', createdAt: now() }
+    // In memory at once, so the request below finds them; IndexedDB follows.
+    void keepFiles(files.map(f => ({ id: f.meta.id, mediaType: f.meta.mediaType, data: f.data })))
+    setPendingFiles([])
+    setFileNote('')
     update(s => ({ ...s, messages: [...s.messages, user, bot] }))
     setDraft('')
     void ask(bot.id)
+  }
+
+  function setPendingFiles(files: PreparedFile[]) {
+    pendingRef.current = files
+    setPending(files)
+  }
+
+  /** Prepares chosen, pasted or dropped files; what cannot be attached is said under the input. */
+  async function addFiles(list: Iterable<File>) {
+    const files = [...list]
+    if (!files.length) return
+    const room = MAX_ATTACHMENTS - pendingRef.current.length
+    const problems: string[] = []
+    if (files.length > room) problems.push(`K jedné zprávě jdou nejvýš ${MAX_ATTACHMENTS} přílohy${room > 0 ? ', zbytek jsem vynechal' : ''}.`)
+    setPreparing(true)
+    try {
+      for (const file of files.slice(0, Math.max(0, room))) {
+        const result = await prepareFile(file)
+        if ('error' in result) problems.push(result.error)
+        else setPendingFiles([...pendingRef.current, result].slice(0, MAX_ATTACHMENTS))
+      }
+    } finally {
+      setPreparing(false)
+      setFileNote(problems.join(' '))
+      inputRef.current?.focus()
+    }
+  }
+
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = [...e.clipboardData.files]
+    if (!files.length) return
+    e.preventDefault()
+    void addFiles(files)
+  }
+
+  const carriesFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files')
+
+  function onDragOver(e: DragEvent<HTMLElement>) {
+    if (!carriesFiles(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    if (!dragging) setDragging(true)
+  }
+
+  function onDrop(e: DragEvent<HTMLElement>) {
+    if (!carriesFiles(e)) return
+    e.preventDefault()
+    setDragging(false)
+    void addFiles(e.dataTransfer.files)
   }
 
   function retry(failedId: string) {
@@ -246,8 +318,10 @@ export default function AdvisorView({ state, onAddToPlan }: {
 
   function newConversation() {
     if (busy || !store.messages.length) return
-    if (!window.confirm('Začít nový rozhovor? Tenhle se smaže. Zapamatované zájmy zůstanou.')) return
+    if (!window.confirm('Začít nový rozhovor? Tenhle se smaže i s přílohami. Zapamatované zájmy zůstanou.')) return
     update(s => ({ ...s, messages: [], summary: null }))
+    void clearFiles()
+    setFileNote('')
     inputRef.current?.focus()
   }
 
@@ -280,7 +354,12 @@ export default function AdvisorView({ state, onAddToPlan }: {
     ...profile.notes,
   ]
 
-  return <main className="advisor">
+  return <main
+    className={`advisor ${dragging ? 'adv-dragging' : ''}`}
+    onDragOver={onDragOver}
+    onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }}
+    onDrop={onDrop}
+  >
     <header className="advisor-head">
       <h1 className="page-title">Poradce</h1>
       <button type="button" className={`link-btn ${store.messages.length ? '' : 'adv-new-empty'}`} onClick={newConversation} disabled={busy || !store.messages.length}><RotateCcw size={14} />Nový rozhovor</button>
@@ -299,7 +378,7 @@ export default function AdvisorView({ state, onAddToPlan }: {
       </div>}
 
       {store.messages.map(m => m.role === 'user'
-        ? <div key={m.id} className="adv-user"><p className="msg-user">{m.parts.map(p => (p.type === 'text' ? p.text : '')).join('')}</p></div>
+        ? <UserMessage key={m.id} message={m} />
         : <BotMessage
             key={m.id}
             message={m}
@@ -322,20 +401,45 @@ export default function AdvisorView({ state, onAddToPlan }: {
         onCancel={() => setAskAccess(false)}
       />}
       <form className="chat-box" onSubmit={submit}>
+        {pending.length > 0 && <ul className="adv-files adv-pending" aria-label="Přílohy ke zprávě">
+          {pending.map(f => <li key={f.meta.id}>
+            <FileChip meta={f.meta} data={f.data} onRemove={() => setPendingFiles(pendingRef.current.filter(x => x.meta.id !== f.meta.id))} />
+          </li>)}
+        </ul>}
+        <button
+          type="button"
+          className="adv-attach"
+          aria-label="Přiložit obrázek nebo PDF"
+          title="Přiložit obrázek nebo PDF"
+          disabled={pending.length >= MAX_ATTACHMENTS || preparing}
+          onClick={() => fileRef.current?.click()}
+        ><Paperclip size={17} /></button>
+        <input
+          ref={fileRef}
+          type="file"
+          hidden
+          multiple
+          accept="image/*,application/pdf,.pdf"
+          onChange={e => { void addFiles(e.target.files ?? []); e.target.value = '' }}
+        />
         <textarea
           ref={inputRef}
           rows={1}
           aria-label="Zpráva pro poradce"
-          placeholder="Napiš poradci…"
+          placeholder={dragging ? 'Pusť soubory sem…' : 'Napiš poradci…'}
           value={draft}
           maxLength={MAX_MESSAGE_CHARS}
           onChange={e => setDraft(e.target.value)}
           onKeyDown={onKey}
+          onPaste={onPaste}
         />
         {busy
           ? <button type="button" className="adv-send" aria-label="Zastavit odpověď" title="Zastavit" onClick={() => abortRef.current?.abort()}><Square size={12} fill="currentColor" /></button>
-          : <button type="submit" className="adv-send" aria-label="Odeslat" disabled={!draft.trim()}><ArrowUp size={16} /></button>}
+          : <button type="submit" className="adv-send" aria-label="Odeslat" disabled={(!draft.trim() && !pending.length) || preparing}><ArrowUp size={16} /></button>}
       </form>
+      {(preparing || fileNote) && <p className="chat-hint adv-file-note" role="status">
+        {preparing ? 'Připravuju přílohu…' : <span className="warn-text">{fileNote}</span>}
+      </p>}
       {store.local
         ? <LocalLine state={local} onConnect={() => void checkLocal(true)} onLeave={leaveLocal} onGuide={openGuide} />
         : offerLocal && (phone
@@ -357,6 +461,74 @@ export default function AdvisorView({ state, onAddToPlan }: {
       onConnect={phone || ON_LOCAL_PAGE ? undefined : () => void checkLocal(true)}
     />}
   </main>
+}
+
+// ---- Attachments ----------------------------------------------------------------------------
+
+/** A blob: URL for a file's bytes while the component shows it. */
+function useObjectUrl(mediaType: AttachmentType, data: string | null | undefined): string | null {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!data) return setUrl(null)
+    let made: string | null = null
+    try {
+      made = fileUrl(mediaType, data)
+    } catch {
+      made = null
+    }
+    setUrl(made)
+    return () => { if (made) URL.revokeObjectURL(made) }
+  }, [mediaType, data])
+  return url
+}
+
+/** A sent file's bytes from this browser: undefined while loading, null when they are gone. */
+function useStoredFile(id: string): string | null | undefined {
+  const [data, setData] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    void loadFiles([id]).then(found => { if (live) setData(found.get(id) ?? null) })
+    return () => { live = false }
+  }, [id])
+  return data
+}
+
+/**
+ * One file: a thumbnail or a PDF icon, the name and the size. In the input it can be removed; in a
+ * sent message it opens in a new tab, as long as this browser still has it.
+ */
+function FileChip({ meta, data, onRemove, large }: { meta: AttachmentMeta; data: string | null | undefined; onRemove?: () => void; large?: boolean }) {
+  const url = useObjectUrl(meta.mediaType, data)
+  const image = isImage(meta.mediaType)
+  const gone = data === null
+  if (large && image && url) return <a className="adv-file-image" href={url} target="_blank" rel="noreferrer" title={`Otevřít ${meta.name}`}>
+    <img src={url} alt={meta.name} />
+  </a>
+  const body = <>
+    {image && url ? <img src={url} alt="" /> : <span className="adv-file-icon" aria-hidden="true"><FileText size={16} /></span>}
+    <span className="adv-file-text">
+      <span className="adv-file-name">{meta.name}</span>
+      <span className="adv-file-size">{gone ? 'už není v tomhle prohlížeči' : `${image ? 'obrázek' : 'PDF'} · ${formatSize(meta.size)}`}</span>
+    </span>
+  </>
+  return <span className={`adv-file ${gone ? 'gone' : ''}`}>
+    {url && !onRemove ? <a href={url} target="_blank" rel="noreferrer" title={`Otevřít ${meta.name}`}>{body}</a> : <span className="adv-file-body">{body}</span>}
+    {onRemove && <button type="button" className="adv-file-remove" aria-label={`Odebrat ${meta.name}`} title="Odebrat" onClick={onRemove}><X size={13} /></button>}
+  </span>
+}
+
+function SentFile({ meta }: { meta: AttachmentMeta }) {
+  return <FileChip meta={meta} data={useStoredFile(meta.id)} large />
+}
+
+function UserMessage({ message: m }: { message: ChatMessage }) {
+  const text = m.parts.map(p => (p.type === 'text' ? p.text : '')).join('')
+  return <div className="adv-user">
+    {!!m.attachments?.length && <ul className="adv-files adv-sent" aria-label="Přílohy">
+      {m.attachments.map(a => <li key={a.id}><SentFile meta={a} /></li>)}
+    </ul>}
+    {text && <p className="msg-user">{text}</p>}
+  </div>
 }
 
 // ---- Pinned rules ---------------------------------------------------------------------------
