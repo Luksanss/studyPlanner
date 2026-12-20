@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react'
 import type { StudyState } from '../lib/model'
 import { checkName, onboardingResult, type ImportMode } from '../lib/settings'
 import { KOS_STEPS, PreviewBody, PreviewSource, PrivacyNote, UploadArea, useImportReader } from './ImportSteps'
-import { Logo } from './ui'
+import { Logo, Wordmark } from './ui'
 import '../styles/settings.css'
 
 /** The name a fresh study starts with (initialState); not something the user typed. */
@@ -53,8 +53,8 @@ export default function Onboarding({ state, error, onName, onComplete }: {
 
   return <div className="onboarding ob">
     <header className="onboarding-top">
-      <Logo />
-      <span className="brand-word">semester</span>
+      <Logo size={20} />
+      <Wordmark />
     </header>
 
     <main className={`onboarding-main ${preview ? 'wide' : ''}`}>

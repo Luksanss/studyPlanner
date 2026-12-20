@@ -11,7 +11,7 @@ import { apiUrl, LOCAL_API, localApiUrl, localInit, loopbackPermission } from '.
 import { formatSize, isImage, MAX_ATTACHMENTS, type AttachmentMeta, type AttachmentType } from '../lib/attachments'
 import { clearFiles, fileUrl, forgetFilesExcept, keepFiles, loadFiles, prepareFile, type PreparedFile } from '../lib/advisorFiles'
 import SetupGuide, { GUIDE_STEP } from './SetupGuide'
-import { fmt, teachingHours, usePhone } from './ui'
+import { fmt, Logo, teachingHours, usePhone } from './ui'
 import '../styles/advisor.css'
 
 const STARTERS = [
@@ -580,9 +580,7 @@ function RichText({ text }: { text: string }) {
 }
 
 function Avatar() {
-  return <span className="adv-avatar" aria-hidden="true">
-    <svg width="14" height="10" viewBox="0 0 14 10"><rect x="0" y="0" width="2" height="10" fill="#FFFFFF" /><rect x="4" y="0" width="2" height="10" fill="#FFFFFF" /><rect x="8" y="0" width="2" height="10" fill="#8EA2E6" /><rect x="12.5" y="0.5" width="1" height="9" fill="none" stroke="#FFFFFF" strokeWidth="1" /></svg>
-  </span>
+  return <span className="adv-avatar" aria-hidden="true"><Logo size={16} dark /></span>
 }
 
 function BotMessage({ message: m, state, status, last, busy, noRetry, onReply, onRetry, onAccess, onAddToPlan }: {

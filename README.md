@@ -1,4 +1,6 @@
-# Semester Planner V2
+# felvrh
+
+*fel* jako elektrotechnická fakulta, *vrh* jako rozvrh. Dříve Semester Planner V2; píše se vždy malými písmeny, jedním slovem.
 
 Pro pokračování vývoje v novém chatu začni souborem [docs/handoff.md](docs/handoff.md).
 
