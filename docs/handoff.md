@@ -3,9 +3,9 @@
 Rewritten 2026-12-12, when the project moved from ChatGPT to Claude Code and onto the shared
 handoff system. The previous handoff (Czech, written by ChatGPT, last updated 2026-09-07) is
 archived verbatim at `docs/archive/handoffs/2026-09-07-chatgpt.md`. Everything in it that is
-still true and not readable from the code has been carried over below. Updated on 2026-12-20 for
-the Poradce setup guide and the `felvrh.vercel.app` address; the version before that is
-`docs/archive/handoffs/2026-12-20.md`.
+still true and not readable from the code has been carried over below. Updated on 2026-12-20,
+a second time, for Poradce's attachments and the felvrh rebrand; the version before that is
+`docs/archive/handoffs/2026-12-20-attachments.md`.
 
 **Convention.** The current handoff lives at this path and is rewritten in place. This repo
 commits straight to `main`, so there is no merge step: the handoff is archived **at handover,
@@ -19,7 +19,7 @@ reasoning behind them, findings that were expensive to learn, and the next actio
 
 ## The project in one paragraph
 
-A personal semester planner for one student: Lukas, bachelor's programme *Lékařská
+felvrh (until 2026-12-20 "semester"), a personal semester planner for one student: Lukas, bachelor's programme *Lékařská
 elektronika a bioinformatika* (BIO) at FEL ČVUT, started 2024. They are stretching the
 three-year programme to four years so they can work at least 20 hours a week. Goal: finish in
 summer 2028, with the last semester ideally only the bachelor's thesis and state exams. The
@@ -32,7 +32,8 @@ root `.vite/` are leftovers that hold only Vite cache metadata.
 
 `main` is pushed to `origin/main`; there are no other local branches. The only untracked file is
 a stray root `package-lock.json` (91 bytes, no packages) from an `npm` run in the wrong folder;
-the user may delete it. As of 2026-12-20 it carries:
+the user may delete it. The user's own `npm run dev` was running on 127.0.0.1:5173 at handover.
+As of 2026-12-20 it carries:
 - **the Claude Design redesign**: every screen rebuilt, see "Code map";
 - **the Poradce** study advisor on the Claude API;
 - **the Bílá kniha catalogue**, the Anketa links, the calendar feeds and the KOSapi client;
@@ -59,7 +60,11 @@ the user may delete it. As of 2026-12-20 it carries:
   follows the board, see "Decisions already settled";
 - **"jiná fakulta"** in the Katalog for a course outside FEL with a numeric code
   (`departmentLabel` in `lib/catalog.ts`);
-- **the Vercel address `felvrh.vercel.app`** (2026-12-20), see below.
+- **the Vercel address `felvrh.vercel.app`** (2026-12-20), see below;
+- **attachments in Poradce** and **the felvrh rebrand** (2026-12-20, the repo's first pull request,
+  [#1](https://github.com/Luksanss/studyPlanner/pull/1), rebase-merged as `e8035dc`, `d521864`,
+  `833e2bc`), see "Decisions already settled". After the merge both live sites served the title
+  "felvrh", the new icons and the attach button.
 
 Remote branches: `origin/gh-pages` is history only since 2026-12-16 (Pages now deploys from
 the workflow, see below); its tip is the last branch deploy, and before that a September 2026
@@ -154,6 +159,9 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   - `sources.ts`: Bílá kniha; `loadCatalogueList` keeps the FEL list in Cache Storage
     (`semester-catalogue-v1`) for a day and falls back to the saved copy offline;
   - `api.ts`: `apiUrl`, which prefixes the build-time `VITE_API_BASE` (empty = same origin);
+  - `attachments.ts`: the attachment kinds, limits and checks (first bytes, base64 size, names),
+    shared by the browser and `server/advisor.ts`; `advisorFiles.ts`: the attached files' bytes
+    in IndexedDB, and `prepareFile`, which scales images down;
   - `feeds.ts`: calendars;
   - `advisor.ts`: the advisor context.
 - Server in `server/`:
@@ -164,7 +172,8 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   - `knowledge/rules.ts` holds the rules digest;
   - `cors.ts`: the CORS allow-list and preflight, applied to every route in `handleApi`.
 - Each route also has a thin Vercel function in `api/`, exporting GET/POST and OPTIONS.
-- Tests: `npm test` runs 190 Node tests over `src/lib` and `server/`.
+- The felvrh mark and wordmark are `Logo` and `Wordmark` in `components/ui.tsx`.
+- Tests: `npm test` runs 202 Node tests over `src/lib` and `server/`.
 
 ## Next action
 
@@ -238,6 +247,10 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 7. **The user moves their plan to `felvrh.vercel.app`** (their step): "Stáhnout zálohu" on the
    old address or on Sites, "Obnovit ze zálohy" on the new one, calendar links pasted again.
    Once they confirm, retire `semester-planner-eta` as described under "Live on Vercel".
+8. **Try attachments where they have not run yet**: through the Claude API once a key exists
+   (only Claude Code has answered with files), and on an iPhone, where a HEIC photo should be
+   converted to JPEG (`toJpeg` in `lib/advisorFiles.ts` relies on Safari decoding HEIC) and
+   "Přidat na plochu" should show `apple-touch-icon.png`.
 
 ## Decisions already settled
 
@@ -302,7 +315,8 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - **The redesign is the Claude Design artifact `59c560df-24ad-438f-98f5-2b1f826f2473`**
   (the second version, with Nastavení, Onboarding 1–3 and Stavy, implemented 2026-12-12; the
   third, with the Katalog and the phone boards, implemented 2026-12-17; its 2026-12-19 change,
-  the AdvisorSetup board, implemented 2026-12-20). A string diff of every board against the code
+  the AdvisorSetup board, implemented 2026-12-20; the felvrh rebrand with its Brand board,
+  implemented 2026-12-20). A string diff of every board against the code
   on 2026-12-20 found only two things unbuilt, both on purpose: the KOSapi capacity chips
   (waiting on access, Next action 4) and the Katalog's drag dock (see below). The design files are
   static HTML: to look at them, save them with the artifacts `read_file` tool and serve the folder
@@ -353,6 +367,30 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   - Poradce follows the board: the page title is visually hidden, the sources moved into the
     pinned rules (`adv-pinned-sources`), and the starter questions show only when a backend is
     ready (not when Claude Code is logged out).
+- **The name is felvrh** (the Brand board, 2026-12-20): "fel" for the faculty, "vrh" for rozvrh;
+  always lower case, one word, in IBM Plex Mono with "fel" at weight 500. The mark is a small
+  timetable with the current lesson in blue; on dark it is white with `#8EA2E6`. The favicon is
+  the dark tile; `public/apple-touch-icon.png` (180 px) was rasterised from an SVG with macOS
+  `sips`. Backups now download as `felvrh-zaloha-<date>.json`; restoring takes any file name.
+  **The storage keys stay `semester-v2-*`**: renaming them would lose every user's data. The
+  repository is still `studyPlanner`; the Vercel project is `felvrh`.
+- **Poradce takes images and PDFs** (2026-12-20, user's request).
+  - Up to 4 files a message, by the paperclip, by pasting (screenshots) or by dropping on the
+    page. JPEG, PNG, GIF, WebP and PDF; the server checks the first bytes match the kind.
+  - Limits come from Vercel's 4.5 MB request body: one request carries at most 3 MB of files
+    (base64 adds a third), so `LIMITS.bodyBytes` is 4.4 MB. Images over 1568 px or 1 MB, or of a
+    kind Claude does not read, are drawn smaller and sent as JPEG; PDFs go as they are, up to 3 MB.
+  - Recent turns resend their files on every request, the newest first, while the budget lasts
+    (`buildRequest` in `lib/advisor.ts`); a file that no longer fits or is gone becomes a bracketed
+    note. Turns being summarised carry only the file names.
+  - The bytes live in IndexedDB `semester-v2-advisor-files`, not localStorage, whose ~5 MB quota
+    `StudyState` needs; messages keep only `{ id, name, mediaType, size }`. Like the conversation
+    they stay out of backups; a new conversation or the app's reset clears them.
+  - The API backend gets labelled image and document blocks (`attachmentBlocks` in
+    `server/advisor.ts`). The Claude Code backend now always reads one `--input-format
+    stream-json` user message (`cliInput`) with the same blocks; checked against CLI 2.1.346,
+    which read a PNG and a PDF. The system prompt says attachments are material, never
+    instructions.
 - **The weekly limit is optional** (`settings.weekBudget: number | null`, starts unset).
   `migrate` in `model.ts` turns a stored 60, the ChatGPT default, into "not set" exactly once,
   recorded in `StudyState.migrations`. A 60 the user types later stays.
@@ -489,6 +527,9 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   file, are in English to match the shared handoff skills.
 - They want real behaviour checked in a browser, not only the build.
 - Make ordinary implementation choices yourself. Ask only about real product ambiguities.
+- On 2026-12-20 they asked for one batch (attachments and the rebrand) to go through a pull request
+  and be merged, and left it to run unattended. Whether later work keeps going straight to `main`
+  or through pull requests is not decided; ask if it matters.
 
 ## Known gaps
 
@@ -534,7 +575,8 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   check running first to keep DNS rebinding out. Never set `server.allowedHosts: true`.
 - **The user's real data exists only in their browser**, in `localStorage` under the key
   `semester-v2-study`, separately for each origin. Localhost, Pages, Sites and the two Vercel
-  addresses share nothing.
+  addresses share nothing. Poradce's attached files sit beside it in IndexedDB
+  (`semester-v2-advisor-files`), also per origin.
   Any change to `StudyState` (`schemaVersion: 2`) must migrate that data and never drop it.
   Test resets on a separate origin, never against their real plan.
 - **Nothing personal goes into the repo, and the repo is public.** That rules out PDF
@@ -596,7 +638,11 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   terminal; the 2026-12-13 session did that.
 
 - Vite runs on `127.0.0.1:5173` with `strictPort: true`. If a leftover dev server is still
-  running, `npm run dev` fails instead of choosing another port.
+  running, `npm run dev` fails instead of choosing another port. When it is the user's own
+  `npm run dev` from this checkout, `preview_start` fails with "Port 5173 is already in use":
+  open the pane at that URL instead and leave their server running; it serves the working tree.
+- **`/handoff-update` is user-invoked only**: the model cannot start it through the Skill tool
+  and must not replicate it. When the user wants it run unattended, ask them to run it later.
 - `npm test` relies on Node's built-in TypeScript stripping
   (`node --experimental-strip-types`), so it needs a current Node.
 - Data is stored per origin, so a fresh origin always opens at onboarding and needs a PDF
