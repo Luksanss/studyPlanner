@@ -3,8 +3,9 @@
 Rewritten 2026-12-12, when the project moved from ChatGPT to Claude Code and onto the shared
 handoff system. The previous handoff (Czech, written by ChatGPT, last updated 2026-09-07) is
 archived verbatim at `docs/archive/handoffs/2026-09-07-chatgpt.md`. Everything in it that is
-still true and not readable from the code has been carried over below. Updated on 2026-12-17 for
-the Katalog; the version before that is `docs/archive/handoffs/2026-12-17.md`.
+still true and not readable from the code has been carried over below. Updated on 2026-12-20 for
+the Poradce setup guide and the `felvrh.vercel.app` address; the version before that is
+`docs/archive/handoffs/2026-12-20.md`.
 
 **Convention.** The current handoff lives at this path and is rewritten in place. This repo
 commits straight to `main`, so there is no merge step: the handoff is archived **at handover,
@@ -29,7 +30,9 @@ root `.vite/` are leftovers that hold only Vite cache metadata.
 
 ## Working copy state
 
-`main` is pushed to `origin/main`; there are no other local branches. As of 2026-12-17 it carries:
+`main` is pushed to `origin/main`; there are no other local branches. The only untracked file is
+a stray root `package-lock.json` (91 bytes, no packages) from an `npm` run in the wrong folder;
+the user may delete it. As of 2026-12-20 it carries:
 - **the Claude Design redesign**: every screen rebuilt, see "Code map";
 - **the Poradce** study advisor on the Claude API;
 - **the Bílá kniha catalogue**, the Anketa links, the calendar feeds and the KOSapi client;
@@ -49,7 +52,14 @@ root `.vite/` are leftovers that hold only Vite cache metadata.
   error bar as a box;
 - **a review pass on 2026-12-17**: about 40 bugs fixed across `src/lib/` (imports, move
   warnings, workload, requisites, settings, copy) and `server/` (iCal, feeds, Bílá kniha,
-  KOSapi, handlers), each with a test, plus phone layouts for the header, Výsledky and Přehled.
+  KOSapi, handlers), each with a test, plus phone layouts for the header, Výsledky and Přehled;
+- **KOS PDFs read in older Safari** (2026-12-19), see "Findings worth keeping";
+- **the Poradce setup guide** (2026-12-20, the design's AdvisorSetup board): "Jak to spustit"
+  walks a user through running `npm run dev` with their own Claude Code, and Poradce's layout
+  follows the board, see "Decisions already settled";
+- **"jiná fakulta"** in the Katalog for a course outside FEL with a numeric code
+  (`departmentLabel` in `lib/catalog.ts`);
+- **the Vercel address `felvrh.vercel.app`** (2026-12-20), see below.
 
 Remote branches: `origin/gh-pages` is history only since 2026-12-16 (Pages now deploys from
 the workflow, see below); its tip is the last branch deploy, and before that a September 2026
@@ -66,24 +76,32 @@ build never lands on a newer one.
 **Live on GitHub Pages:** <https://luksanss.github.io/studyPlanner/>. Static, so its `/api` calls
 go to the Vercel deployment across origins; `server/cors.ts` allows exactly
 `https://luksanss.github.io`. Verified from that origin on 2026-12-16: search, plan, feed
-validation and advisor status all answered. That origin's localStorage may still hold data
-from the September build; the same key and migrations read it.
+validation and advisor status all answered. Re-checked on 2026-12-20 after the address change:
+the Pages bundle calls `https://felvrh.vercel.app/`, and `/api/kos/status`, `/api/search` and
+`/api/plan` there answer the Pages origin with its CORS header. That origin's localStorage may
+still hold data from the September build; the same key and migrations read it.
 
-**Live on Vercel since 2026-12-12:** <https://felvrh.vercel.app> since 2026-12-20, before that
-<https://semester-planner-eta.vercel.app> (still served, same deployment). The user renamed the
-project to `felvrh` and added the shorter domain; `semester-planner.vercel.app` belongs to a
-stranger's app, hence the old `-eta`. localStorage is per origin, so a plan on the old address
-moves by a JSON backup (calendar links are not in it and are pasted again; the advisor
-conversation stays behind). Keep the old address without a redirect until the user has moved.
-- Project `luksanss/felvrh` (was `luksanss/semester-planner`). Since 2026-12-16 it is **connected to the GitHub repo**
-  with Root Directory `frontend`, so every push to `main` deploys production. The Vercel GitHub
-  App is installed for this one repository only.
+**Live on Vercel since 2026-12-12**, at <https://felvrh.vercel.app> since 2026-12-20. The first
+address, <https://semester-planner-eta.vercel.app>, still serves the same deployment.
+- `semester-planner.vercel.app` is a stranger's app (English, with a `/login`), hence the old
+  `-eta`. The user renamed the project to `felvrh` in the dashboard; renaming does not change
+  any address, so `felvrh.vercel.app` was added with `npx vercel@69 domains add
+  felvrh.vercel.app felvrh` from `frontend/`. `vercel ls` still shows the older deployments
+  under the old project name.
+- localStorage is per origin, so a plan on the old address moves by a JSON backup (calendar
+  links are not in it and are pasted again; the advisor conversation stays behind). **Keep the
+  old address, without a redirect, until the user says they have moved**; then it can go from
+  Vercel and from `ALLOWED_ORIGINS` in `server/cors.ts` (and `OLD_VERCEL` in
+  `tests/cors.test.ts`).
+- Project `luksanss/felvrh` (was `luksanss/semester-planner`). Since 2026-12-16 it is
+  **connected to the GitHub repo** with Root Directory `frontend`, so every push to `main`
+  deploys production. The Vercel GitHub App is installed for this one repository only.
 - Build settings are pinned in `frontend/vercel.json`.
 - No CLI deploy is needed any more. `frontend/.vercel/` (git-ignored) still links the CLI for
   `vercel ls`, `inspect` and `project` commands. A CLI deploy from `frontend/` has not been
   tried since the Root Directory changed and probably needs to run from the repo root.
 - The CLI login belongs to the user. It expired once and was renewed with
-  `npx vercel@69 login`, a device flow the user approves.
+  `npx vercel@69 login`, a device flow the user approves. It was valid on 2026-12-20.
 - At the first deploy, `/`, `/api/plan`, `/api/search`, `/api/course`, `/api/kos/status`,
   `/api/feed` validation and `/api/advisor` (503 without a key) all answered correctly.
 - The first index lookup after a cold start takes about 8 s, because it fetches the 3.9 MB FEL
@@ -91,8 +109,9 @@ conversation stays behind). Keep the old address without a redirect until the us
 
 The old ChatGPT **Sites** deployment from September 2026 (version 6, commit `0b6b089`,
 `frontend/.openai/hosting.json`) still exists and only ChatGPT can change it. The user's real
-data lives in *that* origin's localStorage. The Vercel origin starts empty, so they move by
-uploading the KOS PDF again, or by exporting a JSON backup on Sites and restoring it on Vercel.
+data lived in *that* origin's localStorage; whether they have since moved it to the Vercel
+address is unknown. A new origin starts empty, so they move by uploading the KOS PDF again, or
+by exporting a JSON backup and restoring it at `felvrh.vercel.app`.
 Remove `hosting.json` once the user retires Sites.
 
 Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0.1:5173/>.
@@ -119,7 +138,7 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
     `CatalogDetail` (its side panel, full screen on phones) and `SemesterMenu` ("Do semestru ▾"
     and the star button);
   - `CoursePanel`, the side panel, which also handles adding a course;
-  - `AdvisorView`;
+  - `AdvisorView`, with `SetupGuide` (the "Jak to spustit" dialog);
   - `Onboarding`, plus `ImportDialog` and `ImportSteps`, shared by onboarding and the import
     dialog;
   - `Header`, `Modal` and `ui.tsx` (chips, bars, formatting).
@@ -145,7 +164,7 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   - `knowledge/rules.ts` holds the rules digest;
   - `cors.ts`: the CORS allow-list and preflight, applied to every route in `handleApi`.
 - Each route also has a thin Vercel function in `api/`, exporting GET/POST and OPTIONS.
-- Tests: `npm test` runs 188 Node tests over `src/lib` and `server/`.
+- Tests: `npm test` runs 190 Node tests over `src/lib` and `server/`.
 
 ## Next action
 
@@ -184,6 +203,12 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
      `loopback-network` in 145) asks the user once. Not yet seen in the user's real Chrome:
      the app's built-in browser reports the permission as denied, and the app then says so.
      Only works on the computer running `npm run dev`; catalogue and feeds keep using Vercel.
+   - **The setup guide is live but has only been seen in the app's browser pane** (2026-12-20),
+     with the "no backend" state simulated by patching `fetch`. Still to see in the user's real
+     Chrome on `felvrh.vercel.app`: the Chrome permission prompt after the last step, and whether
+     "Kopírovat" really copies (the pane denies the clipboard, so only the fallback, which
+     selects the command and says "Označeno", has been seen). Nobody has followed the steps on
+     a clean machine, and the Linux path is untested.
 3. **API key, when the user wants the advisor on the website.**
    - The user puts `ANTHROPIC_API_KEY` in `frontend/.env.local` and restarts the dev server.
    - Nothing has called Claude live yet: no real answers have been seen, the cache hit rate is
@@ -210,6 +235,9 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 6. **Check the Katalog with the real data.** In the user's Chrome: which courses Vybrané starts
    with after the `starred` migration, whether "Hodí se" and "chybí N kr." match what they expect
    for their plan, and the phone layout on a real phone.
+7. **The user moves their plan to `felvrh.vercel.app`** (their step): "Stáhnout zálohu" on the
+   old address or on Sites, "Obnovit ze zálohy" on the new one, calendar links pasted again.
+   Once they confirm, retire `semester-planner-eta` as described under "Live on Vercel".
 
 ## Decisions already settled
 
@@ -273,7 +301,10 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   and the course panel show them.
 - **The redesign is the Claude Design artifact `59c560df-24ad-438f-98f5-2b1f826f2473`**
   (the second version, with Nastavení, Onboarding 1–3 and Stavy, implemented 2026-12-12; the
-  third, with the Katalog and the phone boards, implemented 2026-12-17). The design files are
+  third, with the Katalog and the phone boards, implemented 2026-12-17; its 2026-12-19 change,
+  the AdvisorSetup board, implemented 2026-12-20). A string diff of every board against the code
+  on 2026-12-20 found only two things unbuilt, both on purpose: the KOSapi capacity chips
+  (waiting on access, Next action 4) and the Katalog's drag dock (see below). The design files are
   static HTML: to look at them, save them with the artifacts `read_file` tool and serve the folder
   with any static server (an empty `support.js` is enough).
   - "Nahrát nový výpis (PDF)" is the only way to update results, because no API gives grades.
@@ -308,6 +339,20 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   conversation exists; the plan's phone layout hides the legend, and with it the "Nastavit" link
   for the limit (Settings is in the header). The KOS move warning cannot decline course names, so
   it says "Předmět máš v KOSu zapsaný na Zimu 2026/27" where the design says "Optimalizaci máš…".
+- **The Poradce setup guide** (`SetupGuide.tsx`, 2026-12-20, the user asked for the design's
+  tutorial for running Poradce through one's own Claude Code).
+  - The board draws only the intro and steps 2, 5 and 6. Steps 1 (Node.js 22.13+, which
+    pdfjs-dist needs), 3 (`cd ~ && git clone`) and 4 (`npm ci`) were added in the same style.
+  - Every command starts with `cd ~/studyPlanner/frontend`, where the board has a bare
+    `npm run dev`, so that "Příště stačí krok 5" is true from any terminal.
+  - It is offered only when the site has no backend at all (`offerLocal` in `AdvisorView`):
+    the "Jak to spustit" link with a blue dot until opened once (`guideSeen` in the advisor
+    store), or a problem's "Návod", which opens the step that fixes it (`guideStepFor`). On
+    phones it is a link only, and the last step says "Hotovo" instead of connecting, because a
+    phone cannot run the dev server.
+  - Poradce follows the board: the page title is visually hidden, the sources moved into the
+    pinned rules (`adv-pinned-sources`), and the starter questions show only when a backend is
+    ready (not when Claude Code is logged out).
 - **The weekly limit is optional** (`settings.weekBudget: number | null`, starts unset).
   `migrate` in `model.ts` turns a stored 60, the ChatGPT default, into "not set" exactly once,
   recorded in `StudyState.migrations`. A 60 the user types later stays.
@@ -488,7 +533,8 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
 - **The dev middleware builds its request URL from the Host header** and relies on Vite's host
   check running first to keep DNS rebinding out. Never set `server.allowedHosts: true`.
 - **The user's real data exists only in their browser**, in `localStorage` under the key
-  `semester-v2-study`, separately for each origin. Localhost, Pages and Sites share nothing.
+  `semester-v2-study`, separately for each origin. Localhost, Pages, Sites and the two Vercel
+  addresses share nothing.
   Any change to `StudyState` (`schemaVersion: 2`) must migrate that data and never drop it.
   Test resets on a separate origin, never against their real plan.
 - **Nothing personal goes into the repo, and the repo is public.** That rules out PDF
@@ -540,7 +586,8 @@ Local development: `cd frontend && npm ci && npm run dev` serves <http://127.0.0
   which is why Pages no longer deploys through `gh-pages`. Keep that in mind before pushing any
   new branch.
 - **The shell is zsh**: an unquoted `$FILES` holding several paths is not split into words.
-  Loop over file lists inside `bash -c`, or use `${=FILES}`.
+  Loop over file lists inside `bash -c`, or use `${=FILES}`. And never name a loop variable
+  `path`: zsh ties it to `PATH`, so every command in the loop becomes "command not found".
 
 - **The Claude app's preview server is not a place to leave the app running for the user.**
   The desktop app stops dev servers started with `preview_start`. If that happens mid-answer,
