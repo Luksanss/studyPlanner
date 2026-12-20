@@ -64,7 +64,8 @@
 }
 
 /* ---- Onboarding ---- */
-.ob .onboarding-top { display: flex; align-items: center; gap: 10px; padding: 20px 32px; }
+.ob .onboarding-top { display: flex; align-items: center; gap: 8px; padding: 20px 32px; }
+.ob .onboarding-top .brand-word { font-size: 16px; }
 .ob .onboarding-main { width: min(460px, calc(100vw - 48px)); gap: 24px; }
 .ob .onboarding-main.wide { width: min(600px, calc(100vw - 48px)); }
 .ob .steps { gap: 12px; font-size: 12.5px; }

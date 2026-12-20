@@ -1,5 +1,5 @@
 import { Upload } from 'lucide-react'
-import { Logo } from './ui'
+import { Logo, Wordmark } from './ui'
 import { fromDate } from '../lib/results'
 
 export type View = 'overview' | 'plan' | 'catalog' | 'results' | 'advisor' | 'settings'
@@ -21,9 +21,9 @@ export default function Header({ view, name, importedAt, onView, onImport }: {
 }) {
   const initial = name.trim().charAt(0).toUpperCase() || 'S'
   return <header className="topbar">
-    <button type="button" className="brand" aria-label="Semester, přehled" onClick={() => onView('overview')}>
+    <button type="button" className="brand" aria-label="felvrh, přehled" onClick={() => onView('overview')}>
       <Logo />
-      <span className="brand-word">semester</span>
+      <Wordmark />
     </button>
     <nav className="nav" aria-label="Hlavní navigace">
       {NAV.map(item => <button type="button" key={item.id} aria-current={view === item.id ? 'page' : undefined} onClick={() => onView(item.id)}>{item.label}</button>)}

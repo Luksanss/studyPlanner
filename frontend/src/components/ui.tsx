@@ -19,13 +19,21 @@ export function RoleChip({ role }: { role: Role }) {
   return <span className={`role role-${role}`} title={ROLE_NAMES[role]}>{role}</span>
 }
 
-/** The "semester" mark: eight bars, four done, one current, three to go. */
-export function Logo() {
-  return <svg aria-hidden="true" width="39" height="14" viewBox="0 0 39 14" style={{ flex: 'none' }}>
-    {[0, 5, 10, 15].map(x => <rect key={x} x={x} y="0" width="3.5" height="14" rx="0.5" fill="#17181A" />)}
-    <rect x="20" y="0" width="3.5" height="14" rx="0.5" fill="#2443B8" />
-    {[25.5, 30.5, 35.5].map(x => <rect key={x} x={x} y="0.5" width="2.5" height="13" rx="0.5" fill="none" stroke="#CFCFCA" />)}
+/** The felvrh mark (the design's Brand board): a small timetable, the current lesson in blue. */
+export function Logo({ size = 18, dark = false }: { size?: number; dark?: boolean }) {
+  const ink = dark ? '#FFFFFF' : '#17181A'
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 18 18" style={{ flex: 'none' }}>
+    <rect x="0.5" y="0.5" width="17" height="17" rx="3" fill="none" stroke={dark ? '#45474C' : '#CFCFCA'} />
+    <rect x="3" y="3" width="2.4" height="7" rx="0.6" fill={ink} />
+    <rect x="6.6" y="7" width="2.4" height="8" rx="0.6" fill={dark ? '#8EA2E6' : '#2443B8'} />
+    <rect x="10.2" y="3" width="2.4" height="4" rx="0.6" fill={ink} />
+    <rect x="13.8" y="9" width="2.4" height="6" rx="0.6" fill={ink} />
   </svg>
+}
+
+/** "felvrh": always lower case and one word, "fel" a weight heavier. */
+export function Wordmark() {
+  return <span className="brand-word"><span className="brand-fel">fel</span>vrh</span>
 }
 
 export interface Segment {
