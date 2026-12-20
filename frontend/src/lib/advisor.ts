@@ -11,6 +11,10 @@ import {
   semesterLabel, type Course, type Season, type StudyState,
 } from './model.ts'
 import { CURRENT_SEMESTER, progress, SEMESTER_MAXIMUM, SEMESTER_MINIMUM, semesterLoad, YEAR_MINIMUM, yearChecks } from './insights.ts'
+import {
+  cleanName, isAttachmentType, MAX_ATTACHMENTS, MAX_REQUEST_ATTACHMENT_BYTES, MAX_REQUEST_ATTACHMENTS,
+  type AttachmentMeta, type WireAttachment,
+} from './attachments.ts'
 
 export const ADVISOR_STORAGE_KEY = 'semester-v2-advisor'
 
@@ -69,7 +73,10 @@ export type AdvisorEvent =
 
 export interface ApiTurn {
   role: 'user' | 'assistant'
+  /** May be empty on a user turn that carries attachments. */
   content: string
+  /** Images and PDFs the student attached (user turns only). */
+  attachments?: WireAttachment[]
 }
 
 export interface AdvisorRequest {
@@ -289,6 +296,8 @@ export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
   parts: MessagePart[]
+  /** Files the student attached; the bytes are kept apart, in advisorFiles.ts. */
+  attachments?: AttachmentMeta[]
   replies?: string[]
   /** stopped: the user pressed Stop; interrupted: the page reloaded or the server went away mid-answer. */
   status?: 'streaming' | 'done' | 'error' | 'stopped' | 'interrupted'
@@ -341,7 +350,7 @@ export function parseStore(raw: string | null): AdvisorStore {
       version: 1,
       // A reply still streaming when the page went away (reload, closed tab, dev server restart)
       // did not finish; it is marked so the chat can say so and offer to ask again.
-      messages: messages.map(m => (m.status === 'streaming' ? { ...m, status: 'interrupted' as const } : m)),
+      messages: messages.map(m => withAttachments(m.status === 'streaming' ? { ...m, status: 'interrupted' as const } : m)),
       summary,
       profile: { likes: strList(p.likes, 12, 80), dislikes: strList(p.dislikes, 12, 80), selfStudyHours: hours, notes: strList(p.notes, 12, 160) },
       accessToken: isStr(v.accessToken, 200) ? v.accessToken : '',
@@ -351,6 +360,21 @@ export function parseStore(raw: string | null): AdvisorStore {
   } catch {
     return emptyStore()
   }
+}
+
+/** Keeps only well-formed attachment records, and only on the student's messages. */
+function withAttachments(m: ChatMessage): ChatMessage {
+  const { attachments, ...rest } = m
+  if (m.role !== 'user' || !Array.isArray(attachments)) return rest
+  const valid = attachments.filter(a => !!a && isStr(a.id, 100) && isStr(a.name, 200) && isAttachmentType(a.mediaType)
+    && typeof a.size === 'number' && Number.isFinite(a.size) && a.size >= 0).slice(0, MAX_ATTACHMENTS)
+    .map(a => ({ id: a.id, name: cleanName(a.name), mediaType: a.mediaType, size: a.size }))
+  return valid.length ? { ...rest, attachments: valid } : rest
+}
+
+/** Every attachment id the conversation still refers to. */
+export function attachmentIds(store: AdvisorStore): string[] {
+  return store.messages.flatMap(m => (m.attachments ?? []).map(a => a.id))
 }
 
 function isMessage(m: unknown): m is ChatMessage {
@@ -412,28 +436,80 @@ export function messageText(m: ChatMessage): string {
   return m.parts.map(p => (p.type === 'text' ? p.text : suggestionsAsText(p.set))).join('\n\n').trim()
 }
 
+type Turn = { role: ApiTurn['role']; content: string; id: string; files: AttachmentMeta[] }
+
 /** Turns usable as history: failed replies are skipped and same-role neighbours merged. */
-function turns(messages: ChatMessage[]): (ApiTurn & { id: string })[] {
-  const result: (ApiTurn & { id: string })[] = []
+function turns(messages: ChatMessage[]): Turn[] {
+  const result: Turn[] = []
   for (const m of messages) {
     if (m.role === 'assistant' && (m.status === 'error' || m.status === 'streaming' || m.status === 'interrupted')) continue
     const content = messageText(m).slice(0, MAX_MESSAGE_CHARS)
-    if (!content) continue
+    const files = m.role === 'user' ? m.attachments ?? [] : []
+    if (!content && !files.length) continue
     const last = result[result.length - 1]
     if (last && last.role === m.role) {
-      last.content = `${last.content}\n\n${content}`.slice(-MAX_MESSAGE_CHARS)
+      last.content = [last.content, content].filter(Boolean).join('\n\n').slice(-MAX_MESSAGE_CHARS)
+      last.files = [...last.files, ...files]
       last.id = m.id
-    } else result.push({ role: m.role, content, id: m.id })
+    } else result.push({ role: m.role, content, id: m.id, files })
   }
   return result
 }
+
+const quoted = (files: AttachmentMeta[]) => files.map(f => `„${f.name}“`).join(', ')
+
+/** A turn's text with a bracketed note added, kept within the message limit. */
+function withNote(content: string, note: string): string {
+  return content ? `${content.slice(0, MAX_MESSAGE_CHARS - note.length - 2)}\n\n${note}` : note
+}
+
+/**
+ * The recent turns as sent: attachments go with the newest turns first while the request's file
+ * budget lasts. A file whose bytes are gone (another browser, storage cleared) or that no longer
+ * fits is replaced by a note, so the model knows it existed.
+ */
+function sendable(recent: Turn[], files: ReadonlyMap<string, string>): ApiTurn[] {
+  let bytes = MAX_REQUEST_ATTACHMENT_BYTES
+  let count = MAX_REQUEST_ATTACHMENTS
+  const plan = new Map<Turn, { sent: WireAttachment[]; gone: AttachmentMeta[]; left: AttachmentMeta[] }>()
+  for (const turn of [...recent].reverse()) {
+    const p = { sent: [] as WireAttachment[], gone: [] as AttachmentMeta[], left: [] as AttachmentMeta[] }
+    for (const f of turn.files) {
+      const data = files.get(f.id)
+      if (!data) p.gone.push(f)
+      else if (f.size > bytes || count <= 0) p.left.push(f)
+      else {
+        bytes -= f.size
+        count--
+        p.sent.push({ name: f.name, mediaType: f.mediaType, data })
+      }
+    }
+    plan.set(turn, p)
+  }
+  return recent.map(turn => {
+    const p = plan.get(turn)!
+    const notes = [
+      p.gone.length ? `[Přílohy ${quoted(p.gone)} už v tomhle prohlížeči nejsou, Poradce je nevidí.]` : '',
+      p.left.length ? `[Přílohy ${quoted(p.left)} se do téhle zprávy už nevešly, Poradce je nevidí.]` : '',
+    ].filter(Boolean).join(' ')
+    const content = notes ? withNote(turn.content, notes) : turn.content
+    return p.sent.length ? { role: turn.role, content, attachments: p.sent } : { role: turn.role, content }
+  })
+}
+
+/** Older turns go to the summary as text; their attachments only by name. */
+const asText = (turn: Turn): ApiTurn => ({
+  role: turn.role,
+  content: turn.files.length ? withNote(turn.content, `[Přílohy: ${quoted(turn.files)}]`) : turn.content,
+})
 
 /**
  * The request for the conversation as it stands (the new user message already appended).
  * Sends the last KEEP_RECENT turns verbatim; turns older than that and not yet covered by
  * the summary are sent for summarising once there are at least SUMMARY_BATCH of them.
+ * `files` maps attachment ids to their base64 bytes.
  */
-export function buildRequest(store: AdvisorStore, context: StudentContext): AdvisorRequest {
+export function buildRequest(store: AdvisorStore, context: StudentContext, files: ReadonlyMap<string, string> = new Map()): AdvisorRequest {
   const all = turns(store.messages)
   const coveredUpTo = store.summary ? all.findIndex(t => t.id === store.summary!.throughId) : -1
   // If the summary points at a message that no longer exists, start over.
@@ -450,8 +526,8 @@ export function buildRequest(store: AdvisorStore, context: StudentContext): Advi
     older = [...older, recent[0]]
     recent = recent.slice(1)
   }
-  const request: AdvisorRequest = { messages: recent.map(({ role, content }) => ({ role, content })), context, summary }
-  if (older.length) request.summarize = { previous: summary, messages: older.map(({ role, content }) => ({ role, content })), throughId: older[older.length - 1].id }
+  const request: AdvisorRequest = { messages: sendable(recent, files), context, summary }
+  if (older.length) request.summarize = { previous: summary, messages: older.map(asText), throughId: older[older.length - 1].id }
   return request
 }
 

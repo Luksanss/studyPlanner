@@ -40,7 +40,7 @@
 .adv-empty .adv-bot-body { gap: 14px; }
 
 /* ---- Messages ---- */
-.adv-user { display: flex; justify-content: flex-end; }
+.adv-user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .advisor .msg-user { margin: 0; max-width: 520px; background: #EDEDE9; text-wrap: pretty; }
 .adv-bot { display: flex; gap: 12px; }
 .adv-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 4px; background: var(--text); }
@@ -85,11 +85,35 @@
 
 /* ---- Input ---- */
 .advisor .chat-input { margin-top: auto; padding: 16px 0 20px; background: var(--bg); }
-.advisor .chat-box { padding: 8px 8px 8px 14px; }
+.advisor .chat-box { flex-wrap: wrap; padding: 8px 8px 8px 6px; }
 .advisor .chat-box:focus-within { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
-.advisor .chat-box textarea { align-self: center; min-height: 0; padding: 6px 0; line-height: 1.5; field-sizing: content; }
+.advisor .chat-box textarea { align-self: center; min-width: 0; min-height: 0; padding: 6px 0; line-height: 1.5; field-sizing: content; }
 .adv-send { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 4px; border: 0; background: var(--text); color: #fff; cursor: pointer; }
 .adv-send:disabled { opacity: 0.35; cursor: default; }
+.adv-attach { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 4px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.adv-attach:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.adv-attach:disabled { opacity: 0.35; cursor: default; }
+.advisor.adv-dragging .chat-box { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); background: var(--blue-soft); }
+.advisor .adv-file-note { padding-top: 6px; }
+
+/* ---- Attachments: chips in the input (removable), thumbnails and chips in a sent message ---- */
+.adv-files { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; }
+.adv-files > li { display: flex; min-width: 0; max-width: 100%; }
+.adv-pending { flex-basis: 100%; min-width: 0; padding: 0 0 6px 8px; }
+.adv-sent { justify-content: flex-end; max-width: 520px; }
+.adv-file { display: inline-flex; align-items: center; min-width: 0; max-width: min(260px, 100%); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: 12.5px; }
+.adv-file > a, .adv-file-body { flex: 1 1 auto; display: inline-flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 10px 4px 4px; color: inherit; text-decoration: none; }
+.adv-file > a:hover .adv-file-name { text-decoration: underline; }
+.adv-file img, .adv-file-icon { flex: none; width: 32px; height: 32px; border-radius: 4px; object-fit: cover; }
+.adv-file-icon { display: inline-flex; align-items: center; justify-content: center; background: var(--chip); color: var(--muted); }
+.adv-file-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.adv-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.adv-file-size { font-size: 11.5px; color: var(--muted); }
+.adv-file.gone .adv-file-name { color: var(--muted); }
+.adv-file-remove { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-right: 4px; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+.adv-file-remove:hover { background: var(--hover); color: var(--text); }
+.adv-file-image { display: block; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.adv-file-image img { display: block; max-width: 240px; max-height: 180px; object-fit: contain; }
 .advisor .chat-hint { margin: 0; padding-top: 8px; font-size: 12px; }
 .advisor .adv-privacy { padding-top: 2px; font-size: 11.5px; }
 .adv-privacy .link-btn { font-size: 11.5px; }
@@ -145,7 +169,8 @@
   .adv-add-target { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
   .advisor .chat-input { margin: auto -16px 0; padding: 10px 12px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
-  .advisor .chat-box { padding: 6px 6px 6px 12px; }
+  .advisor .chat-box { padding: 6px 6px 6px 4px; }
   .advisor .chat-box textarea { font-size: 15px; }
-  .adv-send { width: 40px; height: 40px; }
+  .adv-send, .adv-attach { width: 40px; height: 40px; }
+  .adv-file-image img { max-width: min(240px, 70vw); }
 }

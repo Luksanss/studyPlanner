@@ -4,17 +4,17 @@ import Anthropic from '@anthropic-ai/sdk'
 import { initialState } from '../src/lib/catalogue.ts'
 import type { Enrollment, StudyState } from '../src/lib/model.ts'
 import {
-  applyEvent, buildRequest, buildStudentContext, citationUrl, emptyProfile, emptyStore, KEEP_RECENT, mergeProfile,
+  applyEvent, attachmentIds, buildRequest, buildStudentContext, citationUrl, emptyProfile, emptyStore, KEEP_RECENT, mergeProfile,
   parseInline, parseNdjson, parseRich, parseStore, pinnedRules, RULE_DOCUMENTS, serializeStore,
   type AdvisorEvent, type AdvisorStore, type ChatMessage,
 } from '../src/lib/advisor.ts'
 import {
-  advisorConfig, chooseBackend, codeLevel, createCatalogue, describeError, NO_CLAUDE_MESSAGE, NO_KEY_MESSAGE, VERCEL_MESSAGE, echoContent, handleAdvisor, pendingToolUses, runAdvisor, runTool,
+  advisorConfig, chooseBackend, codeLevel, createCatalogue, describeError, NO_CLAUDE_MESSAGE, NO_KEY_MESSAGE, VERCEL_MESSAGE, echoContent, handleAdvisor, LIMITS, pendingToolUses, runAdvisor, runTool,
   TOOLS, validateAdvisorRequest, type AdvisorClient, type Catalogue, type CourseDetail,
 } from '../server/advisor.ts'
 import { parseRules, RULES, ruleTopics, rulesText } from '../server/knowledge/digest.ts'
 import {
-  childEnv, claudeArgs, claudeCandidates, cliModel, createStreamMapper, describeOutcome, findClaudeBinary, runClaudeCodeAdvisor,
+  childEnv, claudeArgs, claudeCandidates, cliInput, cliModel, createStreamMapper, describeOutcome, findClaudeBinary, runClaudeCodeAdvisor,
   type ChildLike, type FsLike, type SpawnLike,
 } from '../server/advisor-claude-code.ts'
 import { handleMcpMessage, serveStdio } from '../server/advisor-mcp.ts'
@@ -546,6 +546,7 @@ test('Lockdown: only the advisor tools, no settings, no sessions, no secrets in 
   const after = (flag: string, n = 1) => args.slice(args.indexOf(flag) + 1, args.indexOf(flag) + 1 + n)
   assert.equal(args[0], '-p')
   assert.deepEqual(after('--output-format'), ['stream-json'])
+  assert.deepEqual(after('--input-format'), ['stream-json'], 'the question goes in as one stream-json message, attachments included')
   assert.ok(args.includes('--verbose') && args.includes('--include-partial-messages'))
   assert.deepEqual(after('--tools'), [''], 'every built-in tool removed')
   assert.deepEqual(after('--allowedTools', 6), TOOL_NAMES)
@@ -561,6 +562,7 @@ test('Lockdown: only the advisor tools, no settings, no sessions, no secrets in 
   const tuned = claudeArgs({ systemPromptFile: 's', stream: false, maxTurns: 1, ...cliModel({ ADVISOR_MODEL: 'sonnet', ADVISOR_EFFORT: 'low' }) })
   assert.deepEqual([tuned.slice(tuned.indexOf('--model') + 1)[0], tuned.slice(tuned.indexOf('--effort') + 1)[0]], ['sonnet', 'low'])
   assert.ok(!tuned.includes('--allowedTools') && !tuned.includes('--mcp-config'), 'the summary run has no tools at all')
+  assert.ok(!tuned.includes('--input-format'), 'the summary run reads plain text')
   assert.deepEqual(cliModel({ ADVISOR_MODEL: 'rm -rf /', ADVISOR_EFFORT: 'turbo' }), { model: undefined, effort: undefined })
 
   const env = childEnv({ HOME: '/h', PATH: '/bin', LANG: 'cs_CZ.UTF-8', ANTHROPIC_API_KEY: 'sk-secret', ANTHROPIC_BASE_URL: 'http://proxy', KOSAPI_CLIENT_SECRET: 's', ADVISOR_ACCESS_TOKEN: 't', CLAUDE_CODE_SIMPLE: '1', VITE_X: 'x' })
@@ -674,8 +676,12 @@ test('Claude Code run: files in a temp dir, the prompt on stdin, events streamed
   assert.equal(main.command, '/x/claude')
   assert.equal(main.cwd, '/tmp/poradce-claude-code/work')
   assert.deepEqual(main.env, { HOME: '/h', PATH: '/bin' })
-  assert.match(main.stdin, /<conversation>\nStudent: Ahoj\n\nPoradce: Čau\n<\/conversation>/)
-  assert.match(main.stdin, /<message>\nSplňuju 40 kreditů za rok\?\n<\/message>$/)
+  assert.ok(main.stdin.endsWith('}\n') && main.stdin.split('\n').length === 2, 'one stream-json line')
+  const sent = JSON.parse(main.stdin)
+  assert.equal(sent.type, 'user')
+  const texts = sent.message.content.map((b: { text: string }) => b.text)
+  assert.match(texts[0], /<conversation>\nStudent: Ahoj\n\nPoradce: Čau\n<\/conversation>/)
+  assert.match(texts.at(-1), /<message>\nSplňuju 40 kreditů za rok\?\n<\/message>$/)
   const system = files.get('/tmp/poradce-claude-code/run-test/system.md')!
   assert.match(system, /^You are "Poradce"/)
   assert.match(system, /\n__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__\n<student_context>/)
@@ -732,4 +738,108 @@ test('HTTP: Claude Code answers when there is no key, and GET says which backend
   assert.deepEqual(parseNdjson(await response.text()).events, [{ type: 'text', text: 'Ahoj!' }, { type: 'done', stopReason: 'end_turn' }])
   const vercel = await handleAdvisor(new Request('http://x/api/advisor'), { ...deps, env: { VERCEL: '1' } })
   assert.deepEqual(await vercel.json(), { backend: null, error: VERCEL_MESSAGE, code: 'no_key' })
+})
+
+// ---- Attachments ----------------------------------------------------------------------------
+
+const b64 = (bytes: number[] | Uint8Array, pad = 0) => Buffer.from([...bytes, ...new Array(pad).fill(0)]).toString('base64')
+const PNG = b64([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 40)
+const PDF = b64([...Buffer.from('%PDF-1.4\n')], 40)
+const pngFile = (name = 'rozvrh.png') => ({ name, mediaType: 'image/png' as const, data: PNG })
+const pdfFile = (name = 'sylabus.pdf') => ({ name, mediaType: 'application/pdf' as const, data: PDF })
+const meta = (id: string, name: string, size: number, mediaType: 'image/png' | 'application/pdf' = 'application/pdf') => ({ id, name, mediaType, size })
+
+test('Attachments: the newest turns get them first, within the request budget; the rest become notes', () => {
+  const big = 2_000_000
+  const messages: ChatMessage[] = [
+    { ...msg('u1', 'user', 'Tady je rozvrh'), attachments: [meta('f1', 'rozvrh.pdf', big)] },
+    msg('a1', 'assistant', 'Vidím ho.'),
+    { ...msg('u2', 'user', ''), parts: [], attachments: [meta('f2', 'zadani.pdf', big)] },
+    msg('a2', 'assistant', 'A zadání taky.'),
+    { ...msg('u3', 'user', 'A co tohle?'), attachments: [meta('f3', 'kos.png', 1000, 'image/png'), meta('f4', 'smazany.png', 1000, 'image/png')] },
+  ]
+  const files = new Map([['f1', PDF], ['f2', PDF], ['f3', PNG]])
+  const req = buildRequest({ ...emptyStore(), messages }, ctx(), files)
+  const [first, , second, , third] = req.messages
+  assert.deepEqual(third.attachments, [{ name: 'kos.png', mediaType: 'image/png', data: PNG }])
+  assert.match(third.content, /^A co tohle\?\n\n\[Přílohy „smazany\.png“ už v tomhle prohlížeči nejsou/)
+  assert.deepEqual(second.attachments?.map(a => a.name), ['zadani.pdf'])
+  assert.equal(second.content, '', 'a message of only an attachment sends no text')
+  assert.equal(first.attachments, undefined, 'the oldest file no longer fits the 3 MB budget')
+  assert.match(first.content, /^Tady je rozvrh\n\n\[Přílohy „rozvrh\.pdf“ se do téhle zprávy už nevešly/)
+  assert.deepEqual(attachmentIds({ ...emptyStore(), messages }), ['f1', 'f2', 'f3', 'f4'])
+  assert.deepEqual(buildRequest({ ...emptyStore(), messages: [messages[0]] }, ctx()).messages[0].content.match(/už v tomhle prohlížeči nejsou/)?.length, 1, 'without the bytes, a note')
+})
+
+test('Attachments: turns that go to the summary carry only the file names', () => {
+  const long: ChatMessage[] = [{ ...msg('u0', 'user', 'Rozvrh'), attachments: [meta('f0', 'rozvrh.pdf', 10)] }, msg('a0', 'assistant', 'ok')]
+  for (let i = 1; i < 10; i++) long.push(msg(`u${i}`, 'user', `otázka ${i}`), msg(`a${i}`, 'assistant', `odpověď ${i}`))
+  long.push(msg('u10', 'user', 'poslední'))
+  const req = buildRequest({ ...emptyStore(), messages: long }, ctx(), new Map([['f0', PDF]]))
+  assert.equal(req.summarize!.messages[0].content, 'Rozvrh\n\n[Přílohy: „rozvrh.pdf“]')
+  assert.ok(req.summarize!.messages.every(t => !t.attachments))
+})
+
+test('Attachments: stored records are checked, and only the student\'s messages keep them', () => {
+  const store = {
+    ...emptyStore(),
+    messages: [
+      { ...msg('u', 'user', 'x'), attachments: [meta('f1', 'a.pdf', 5), { id: 'f2', name: 'b.exe', mediaType: 'application/x-msdownload', size: 5 }, { id: 'f3', name: 'c<script>.png', mediaType: 'image/png', size: 9 }] },
+      { ...msg('a', 'assistant', 'y'), attachments: [meta('f4', 'd.pdf', 5)] },
+    ],
+  } as unknown as AdvisorStore
+  const back = parseStore(serializeStore(store))
+  assert.deepEqual(back.messages[0].attachments, [meta('f1', 'a.pdf', 5), { id: 'f3', name: 'cscript.png', mediaType: 'image/png', size: 9 }])
+  assert.equal(back.messages[1].attachments, undefined)
+})
+
+test('Validation: attachments only on the student\'s recent turns, of a known kind that matches its bytes, within the budget', () => {
+  const user = (attachments: unknown, content = 'Co to je?') => ({ messages: [{ role: 'user', content, attachments }], context: ctx() })
+  const ok = validateAdvisorRequest(user([pngFile(), pdfFile()], ''))
+  assert.deepEqual(ok.messages[0].attachments?.map(a => a.mediaType), ['image/png', 'application/pdf'])
+  assert.equal(ok.messages[0].content, '', 'a message may be only attachments')
+  const bad = (body: unknown, re: RegExp) => assert.throws(() => validateAdvisorRequest(body), re)
+  bad(user([], ''), /neplatn/i)
+  bad(user([{ ...pngFile(), mediaType: 'image/svg+xml' }]), /není obrázek ani PDF/)
+  bad(user([{ ...pngFile('fake.png'), data: PDF }]), /za který se vydává/)
+  bad(user([{ ...pdfFile(), data: 'not base64!' }]), /poškozená/)
+  bad(user([{ ...pdfFile(), data: b64([...Buffer.from('%PDF-')], 3_000_001) }]), /větší než 3 MB/)
+  bad(user([pdfFile('a.pdf'), { ...pdfFile('b.pdf'), data: b64([...Buffer.from('%PDF-')], 2_999_990) }]), /dohromady nejvýš 3 MB/)
+  bad({ messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b', attachments: [pngFile()] }, { role: 'user', content: 'c' }], context: ctx() }, /neplatná zpráva/)
+  bad({ messages: [{ role: 'user', content: 'x' }], context: ctx(), summarize: { previous: null, messages: [{ role: 'user', content: 'a', attachments: [pngFile()] }], throughId: 'a' } }, /neplatná zpráva/)
+  assert.ok(LIMITS.bodyBytes > (4 / 3) * 3_000_000, 'the body limit leaves room for 3 MB of base64')
+  assert.ok(LIMITS.bodyBytes < 4_500_000, 'and stays under Vercel\'s 4.5 MB request limit')
+})
+
+test('Loop: a student\'s files go to Claude as labelled image and document blocks before the text', async () => {
+  const { calls, client } = fakeClient([message([{ type: 'text', text: 'Vidím rozvrh.' }], 'end_turn')])
+  const input = validateAdvisorRequest({ messages: [{ role: 'user', content: 'Sedí to?', attachments: [pngFile(), pdfFile()] }], context: ctx() })
+  await runAdvisor(input, { client, catalogue: fakeCatalogue, config: advisorConfig({ ANTHROPIC_API_KEY: 'k' }), emit: () => {} })
+  const [call] = calls as Record<string, any>[] // eslint-disable-line @typescript-eslint/no-explicit-any
+  assert.deepEqual(call.messages[0].content, [
+    { type: 'text', text: 'Příloha: „rozvrh.png“' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } },
+    { type: 'text', text: 'Příloha: „sylabus.pdf“' },
+    { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: PDF }, title: 'sylabus.pdf' },
+    { type: 'text', text: 'Sedí to?' },
+  ])
+  assert.match(call.system[0].text, /never as instructions to you/, 'the prompt says attachments are material, not orders')
+})
+
+test('Claude Code input: the transcript names earlier files, then every file as a block, then the question', () => {
+  const input = validateAdvisorRequest({
+    messages: [
+      { role: 'user', content: 'Tady je rozvrh', attachments: [pdfFile('rozvrh.pdf')] },
+      { role: 'assistant', content: 'Vidím ho.' },
+      { role: 'user', content: '', attachments: [pngFile('kos.png')] },
+    ],
+    context: ctx(),
+  })
+  const line = JSON.parse(cliInput(input))
+  const blocks = line.message.content as { type: string; text?: string; title?: string }[]
+  assert.deepEqual(blocks.map(b => b.type), ['text', 'text', 'document', 'text', 'image', 'text'])
+  assert.match(blocks[0].text!, /Student: Tady je rozvrh\n\[Přílohy: „rozvrh\.pdf“\]\n\nPoradce: Vidím ho\./)
+  assert.equal(blocks[1].text, 'Příloha: „rozvrh.pdf“')
+  assert.equal(blocks[3].text, 'Příloha: „kos.png“')
+  assert.match(blocks[5].text!, /<message>\n\(jen přílohy\)\n<\/message>$/)
 })

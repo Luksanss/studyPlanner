@@ -5,6 +5,7 @@ import { exportRaw, exportStudy, loadStudy, saveStudy, STORAGE_KEY } from './lib
 import { initialState } from './lib/catalogue'
 import { catalogueIsStale, describeChanges, fetchCatalogueUpdate, lookupCourse, syncCatalogue } from './lib/sources'
 import { clearFeedUrls, FEEDS_KEY, saveFeedUrls, type FeedUrls } from './lib/feeds'
+import { clearFiles as clearAdvisorFiles } from './lib/advisorFiles'
 import type { IssueAction } from './lib/insights'
 import { mustPlan, placeCourse } from './lib/plan'
 import { DEFAULT_FILTERS, type CatalogueFilters, type CatalogueRole, type CatalogueSort } from './lib/catalog'
@@ -311,6 +312,7 @@ export default function App() {
     try {
       localStorage.removeItem(STORAGE_KEY)
       localStorage.removeItem(ADVISOR_KEY)
+      void clearAdvisorFiles()
       clearFeedUrls()
     } catch {
       throw new Error('Data se nepodařilo smazat. Zkontroluj, zda prohlížeč povoluje ukládání, a zkus to znovu.')
